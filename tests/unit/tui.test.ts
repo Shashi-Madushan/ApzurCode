@@ -1,0 +1,71 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseRawInput } from "../../src/tui/keyparser.ts";
+import { stripAnsi, visibleWidth, wrapLine } from "../../src/tui/screen.ts";
+import {
+  expandFileMentions,
+  getSuggestionsForInput,
+  WorkspacePathIndex,
+} from "../../src/tui/suggestions.ts";
+
+describe("TUI Keyparser", () => {
+  test("parses Shift+Tab, Escape, Ctrl hotkeys, arrows, and SGR mouse wheel", () => {
+    expect(parseRawInput(Buffer.from("\x1b[Z"))).toEqual([{ type: "tab", shift: true }]);
+    expect(parseRawInput(Buffer.from("\x1b"))).toEqual([{ type: "escape" }]);
+    expect(parseRawInput(Buffer.from("\x0d"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\x0f"))).toEqual([{ type: "ctrl", key: "o" }]);
+    expect(parseRawInput(Buffer.from("\x1b[<64;10;5M"))).toEqual([{ type: "wheel", direction: "up" }]);
+    expect(parseRawInput(Buffer.from("\x1b[<65;10;5M"))).toEqual([{ type: "wheel", direction: "down" }]);
+  });
+});
+
+describe("TUI Screen Helpers", () => {
+  test("measures visible width ignoring ANSI codes and wraps cleanly", () => {
+    const styled = "\x1b[36mhello\x1b[0m world";
+    expect(stripAnsi(styled)).toBe("hello world");
+    expect(visibleWidth(styled)).toBe(11);
+    const wrapped = wrapLine("one two three four five", 10);
+    expect(wrapped.length).toBeGreaterThanOrEqual(2);
+    expect(wrapped.every((l) => visibleWidth(l) <= 10)).toBe(true);
+  });
+});
+
+describe("PWD-Aware Suggestions & @Mentions", () => {
+  test("suggests slash commands, subcommands, and PWD @file/@folder mentions and expands mentions", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "forge-tui-"));
+    try {
+      mkdirSync(join(tmp, "src", "providers"), { recursive: true });
+      writeFileSync(join(tmp, "src", "providers", "router.ts"), "export const retry = 3;\n", "utf8");
+      writeFileSync(join(tmp, "README.md"), "# Hello Forge\n", "utf8");
+
+      const index = new WorkspacePathIndex();
+
+      // 1. Slash command suggestion
+      const cmdSugs = getSuggestionsForInput("/mo", 3, tmp, index);
+      expect(cmdSugs.some((s) => s.label === "/model")).toBe(true);
+      expect(cmdSugs.some((s) => s.label === "/mode")).toBe(true);
+
+      // 2. Subcommand suggestion
+      const subSugs = getSuggestionsForInput("/mode ac", 8, tmp, index);
+      expect(subSugs[0]?.insertText).toBe("accept-edits");
+
+      // 3. PWD-aware @file / @folder suggestion
+      const fileSugs = getSuggestionsForInput("fix bug in @rou", 15, tmp, index);
+      expect(fileSugs[0]?.label).toBe("@src/providers/router.ts");
+      expect(fileSugs[0]?.kind).toBe("file");
+
+      const dirSugs = getSuggestionsForInput("inspect @src/prov", 17, tmp, index);
+      expect(dirSugs.some((s) => s.kind === "dir" && s.label === "@src/providers/")).toBe(true);
+
+      // 4. Mention expansion attaches file contents from PWD
+      const expanded = expandFileMentions("Please inspect @src/providers/router.ts", tmp);
+      expect(expanded.attachedPaths).toEqual(["src/providers/router.ts"]);
+      expect(expanded.expandedPrompt).toContain("<mentioned_file path=\"src/providers/router.ts\">");
+      expect(expanded.expandedPrompt).toContain("export const retry = 3;");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

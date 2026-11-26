@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 import { runHeadlessPrompt, runInteractiveRepl } from "../src/cli/repl.ts";
 import type { PermissionMode } from "../src/core/types.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
+import { runTuiApp } from "../src/tui/app.ts";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 function printHelp(): void {
-  console.log(`forge v${VERSION} — Local-first multi-provider CLI coding agent
+  console.log(`forge v${VERSION} — Local-first multi-provider CLI coding agent (Full-Screen TUI)
 
 Usage:
   forge [options]
@@ -22,6 +23,7 @@ Options:
   --provider <id>               Override LLM provider (e.g. gemini, groq, openrouter, ollama)
   -m, --model <id>              Override model ID
   --permission-mode <mode>      plan | manual | accept-edits | auto
+  --plain                       Use simple line-by-line REPL instead of full-screen TUI
   -v, --version                 Print version
   -h, --help                    Show help
 `);
@@ -53,6 +55,7 @@ async function main(): Promise<void> {
   let providerOverride: string | undefined;
   let modelOverride: string | undefined;
   let permissionModeOverride: PermissionMode | undefined;
+  let plainMode = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -64,7 +67,9 @@ async function main(): Promise<void> {
       printHelp();
       return;
     }
-    if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
+    if (arg === "--plain") {
+      plainMode = true;
+    } else if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
       prompt = argv[++i];
     } else if (arg === "--output-format" && argv[i + 1]) {
       const val = argv[++i]!;
@@ -94,14 +99,20 @@ async function main(): Promise<void> {
     process.exit(code);
   }
 
-  await runInteractiveRepl({
+  const interactiveOpts = {
     workspaceRoot,
     sessionId,
     continueLast,
     providerOverride,
     modelOverride,
     permissionModeOverride,
-  });
+  };
+
+  if (!plainMode && process.stdin.isTTY && process.stdout.isTTY) {
+    await runTuiApp(interactiveOpts);
+  } else {
+    await runInteractiveRepl(interactiveOpts);
+  }
 }
 
 main().catch((err) => {
