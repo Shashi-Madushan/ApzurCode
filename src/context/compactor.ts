@@ -5,22 +5,45 @@ import type { ModelRouter } from "../providers/router.ts";
 import type { SessionStore } from "../session/store.ts";
 import type { CheckpointManager } from "../tools/checkpoints.ts";
 import { buildCompactionSystemPrompt, buildCompactionUserPrompt } from "./compaction-prompt.ts";
-import { computeEffectiveWindow, estimateConversationTokens, estimateMessageTokens } from "./token-counter.ts";
+import {
+  computeEffectiveWindow,
+  estimateConversationTokens,
+  estimateMessageTokens,
+  estimateTextTokens,
+} from "./token-counter.ts";
 
-function serializeForCompaction(messages: ChatMessage[]): string {
-  return messages
-    .map((m) => {
-      if (m.role === "assistant" && m.toolCalls?.length) {
-        const calls = m.toolCalls.map((tc) => `${tc.name}(${tc.arguments.slice(0, 300)})`).join(", ");
-        return `[ASSISTANT]: ${m.content || ""}\n  ToolCalls: ${calls}`;
-      }
-      if (m.role === "tool") {
-        const body = m.content.length > 1200 ? `${m.content.slice(0, 1200)}...[clipped]` : m.content;
-        return `[TOOL ${m.toolName ?? ""} ${m.isError ? "ERROR" : "OK"}]: ${body}`;
-      }
-      return `[${m.role.toUpperCase()}]: ${m.content}`;
-    })
-    .join("\n\n");
+const VERIFIED_HEADER = "## Verified Workspace State (Ground Truth)";
+const SUMMARY_PREFIX = /^\[Session Compaction Summary[^\]]*\]\s*/;
+
+function serializeMessage(m: ChatMessage): string {
+  if (m.role === "assistant" && m.toolCalls?.length) {
+    const calls = m.toolCalls.map((tc) => `${tc.name}(${tc.arguments.slice(0, 300)})`).join(", ");
+    return `[ASSISTANT]: ${m.content || ""}\n  ToolCalls: ${calls}`;
+  }
+  if (m.role === "tool") {
+    const body = m.content.length > 1200 ? `${m.content.slice(0, 1200)}...[clipped]` : m.content;
+    return `[TOOL ${m.toolName ?? ""} ${m.isError ? "ERROR" : "OK"}]: ${body}`;
+  }
+  return `[${m.role.toUpperCase()}]: ${m.content}`;
+}
+
+function chunkTranscript(messages: ChatMessage[], maxChars: number): string[] {
+  const chunks: string[] = [];
+  let current: string[] = [];
+  let size = 0;
+  for (const m of messages) {
+    let text = serializeMessage(m);
+    if (text.length > maxChars) text = `${text.slice(0, maxChars)}...[clipped]`;
+    if (size + text.length > maxChars && current.length > 0) {
+      chunks.push(current.join("\n\n"));
+      current = [];
+      size = 0;
+    }
+    current.push(text);
+    size += text.length + 2;
+  }
+  if (current.length > 0) chunks.push(current.join("\n\n"));
+  return chunks;
 }
 
 /**
@@ -51,6 +74,22 @@ function buildVerifiedWorkspaceBlock(workspaceRoot: string, checkpoints: Checkpo
   return lines.length > 1 ? lines.join("\n") : "";
 }
 
+export interface CompactParams {
+  store: SessionStore;
+  messages: ChatMessage[];
+  systemPrompt: string;
+  toolTokens: number;
+  compactionModelRef: ProviderModelRef;
+  compactionContextWindow: number;
+  contextWindow: number;
+  maxOutputTokens: number;
+  config: AgentConfig;
+  checkpoints: CheckpointManager;
+  reason: "auto" | "manual" | "overflow";
+  focus?: string;
+  signal: AbortSignal;
+}
+
 export class ContextCompactor {
   private router: ModelRouter;
   private events: EventBus;
@@ -65,32 +104,33 @@ export class ContextCompactor {
     this.consecutiveCompactions = 0;
   }
 
-  async compact(params: {
-    store: SessionStore;
-    messages: ChatMessage[];
-    systemPrompt: string;
-    compactionModelRef: ProviderModelRef;
-    contextWindow: number;
-    maxOutputTokens: number;
-    config: AgentConfig;
-    checkpoints: CheckpointManager;
-    reason: "auto" | "manual" | "overflow";
-    focus?: string;
-    signal: AbortSignal;
-  }): Promise<{ compacted: boolean; payload?: CompactionPayload; thrashingError?: string }> {
-    const {
-      store,
-      messages,
-      systemPrompt,
-      compactionModelRef,
-      contextWindow,
-      maxOutputTokens,
-      config,
-      checkpoints,
-      reason,
-      focus,
-      signal,
-    } = params;
+  private async summarize(
+    transcript: string,
+    focus: string | undefined,
+    previousSummary: string | undefined,
+    params: CompactParams
+  ): Promise<string> {
+    let text = "";
+    for await (const { event } of this.router.streamWithFailover(
+      params.compactionModelRef,
+      {
+        messages: [
+          { role: "system", content: buildCompactionSystemPrompt() },
+          { role: "user", content: buildCompactionUserPrompt(transcript, focus, previousSummary) },
+        ],
+        temperature: 0.1,
+        maxTokens: params.config.limits.compaction.summaryMaxTokens,
+      },
+      params.signal,
+      true
+    )) {
+      if (event.type === "text_delta") text += event.text;
+    }
+    return text.trim();
+  }
+
+  async compact(params: CompactParams): Promise<{ compacted: boolean; payload?: CompactionPayload; thrashingError?: string; message?: string }> {
+    const { store, messages, systemPrompt, toolTokens, contextWindow, maxOutputTokens, config, checkpoints, reason, focus } = params;
 
     if (reason !== "manual" && this.consecutiveCompactions >= config.compaction.maxConsecutiveCompactions) {
       return {
@@ -101,7 +141,7 @@ export class ContextCompactor {
     }
 
     const effectiveWindow = computeEffectiveWindow(contextWindow, maxOutputTokens);
-    const preTokens = estimateConversationTokens(systemPrompt, messages);
+    const preTokens = estimateConversationTokens(systemPrompt, messages, toolTokens);
     const preserveBudget = Math.floor(effectiveWindow * config.compaction.preserveRecentRatio);
 
     const minPreserve = config.limits.compaction.preserveRecentMinMessages;
@@ -117,7 +157,6 @@ export class ContextCompactor {
       splitIdx = i;
     }
 
-    // Never leave orphaned tool messages at the start of the preserved tail
     while (splitIdx < messages.length && messages[splitIdx]?.role === "tool") {
       splitIdx++;
     }
@@ -126,44 +165,45 @@ export class ContextCompactor {
       return { compacted: false };
     }
 
-    const toSummarize = reason === "manual" && splitIdx === 0 ? messages : messages.slice(0, splitIdx);
-    const preserved = messages.slice(splitIdx);
+    const summarizeAll = splitIdx === 0;
+    let toSummarize = summarizeAll ? messages : messages.slice(0, splitIdx);
+    const preserved = summarizeAll ? [] : messages.slice(splitIdx);
+
+    let previousSummary: string | undefined;
+    if (toSummarize[0]?.metadata?.isCompactionSummary) {
+      previousSummary = toSummarize[0].content.replace(SUMMARY_PREFIX, "").split(`\n\n${VERIFIED_HEADER}`)[0]!.trim();
+      toSummarize = toSummarize.slice(1);
+    }
+    if (toSummarize.length === 0) return { compacted: false };
 
     this.events.emit({ type: "compaction_start", reason, currentTokens: preTokens });
 
-    const transcript = serializeForCompaction(toSummarize);
-    let summaryText = "";
+    const summaryReserve = config.limits.compaction.summaryMaxTokens;
+    const overheadTokens = 900 + estimateTextTokens(previousSummary ?? "") + summaryReserve;
+    const budgetTokens = Math.max(1000, Math.floor((params.compactionContextWindow - overheadTokens) * 0.8));
+    const maxChars = Math.floor(budgetTokens * config.limits.compaction.charsPerTokenEstimate);
 
-    for await (const { event } of this.router.streamWithFailover(
-      compactionModelRef,
-      {
-        messages: [
-          { role: "system", content: buildCompactionSystemPrompt() },
-          { role: "user", content: buildCompactionUserPrompt(transcript, focus) },
-        ],
-        temperature: 0.1,
-        maxTokens: config.limits.compaction.summaryMaxTokens,
-      },
-      signal,
-      true
-    )) {
-      if (event.type === "text_delta") {
-        summaryText += event.text;
-      }
+    let summaryText = previousSummary ?? "";
+    for (const chunk of chunkTranscript(toSummarize, maxChars)) {
+      summaryText = await this.summarize(chunk, focus, summaryText || undefined, params);
     }
 
     const verifiedBlock = buildVerifiedWorkspaceBlock(config.workspaceRoot, checkpoints);
-    const fullSummary = verifiedBlock ? `${summaryText.trim()}\n\n${verifiedBlock}` : summaryText.trim();
+    const fullSummary = verifiedBlock ? `${summaryText}\n\n${verifiedBlock}` : summaryText;
 
-    const postMessages: ChatMessage[] = [
-      { role: "user", content: `[Session Compaction Summary]\n\n${fullSummary}` },
-      ...preserved,
-    ];
-    const postTokens = estimateConversationTokens(systemPrompt, postMessages);
-
-    const lastSummarizedId = String(
-      toSummarize[toSummarize.length - 1]?.metadata?.entryId ?? store.getLeafId() ?? ""
+    const postTokens = estimateConversationTokens(
+      systemPrompt,
+      [{ role: "user", content: `[Session Compaction Summary]\n\n${fullSummary}` }, ...preserved],
+      toolTokens
     );
+
+    if (!summaryText.trim() || postTokens >= preTokens) {
+      this.events.emit({ type: "compaction_end", preTokens, postTokens: preTokens, summary: "" });
+      return { compacted: false, message: "Compaction did not reduce the context; history left unchanged." };
+    }
+
+    const lastSummarizedId = String(toSummarize[toSummarize.length - 1]?.metadata?.entryId ?? store.getLeafId() ?? "");
+    const firstKept = preserved[0]?.metadata?.entryId;
 
     const payload: CompactionPayload = {
       summary: fullSummary,
@@ -171,31 +211,9 @@ export class ContextCompactor {
       preTokens,
       postTokens,
       focus,
+      firstKeptEntryId: typeof firstKept === "string" ? firstKept : undefined,
     };
-
-    // Append compaction node to JSONL tree (original history stays recoverable via /tree)
     store.append("compaction", payload);
-
-    // Re-append preserved recent messages on top of compaction node so tree reconstruction includes them
-    for (const msg of preserved) {
-      if (msg.role === "user") {
-        store.append("user_message", { content: msg.content });
-      } else if (msg.role === "assistant") {
-        store.append("assistant_message", {
-          content: msg.content,
-          thinking: msg.thinking,
-          toolCalls: msg.toolCalls,
-        });
-      } else if (msg.role === "tool") {
-        store.append("tool_result", {
-          toolCallId: msg.toolCallId,
-          toolName: msg.toolName,
-          content: msg.content,
-          isError: msg.isError,
-          args: msg.metadata?.args,
-        });
-      }
-    }
 
     if (postTokens >= effectiveWindow * 0.85) {
       this.consecutiveCompactions++;

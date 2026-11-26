@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS } from "../config/limits.ts";
 import type { ChatMessage } from "../core/types.ts";
 
-function estimateTextTokens(text: string): number {
+export function estimateTextTokens(text: string): number {
   if (!text) return 0;
   return Math.ceil(text.length / DEFAULT_LIMITS.compaction.charsPerTokenEstimate);
 }
@@ -16,8 +16,12 @@ export function estimateMessageTokens(msg: ChatMessage): number {
   return Math.ceil(chars / DEFAULT_LIMITS.compaction.charsPerTokenEstimate);
 }
 
-export function estimateConversationTokens(systemPrompt: string, messages: ChatMessage[]): number {
-  let total = estimateTextTokens(systemPrompt);
+export function estimateToolSchemaTokens(schemas: unknown[]): number {
+  return estimateTextTokens(JSON.stringify(schemas));
+}
+
+export function estimateConversationTokens(systemPrompt: string, messages: ChatMessage[], extraTokens = 0): number {
+  let total = estimateTextTokens(systemPrompt) + extraTokens;
   for (const msg of messages) {
     total += estimateMessageTokens(msg);
   }

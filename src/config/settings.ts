@@ -14,6 +14,7 @@ export interface PartialSettings {
   };
   bash?: Partial<AgentConfig["bash"]>;
   allowedDirs?: string[];
+  sessionRetentionDays?: number;
   hooks?: Partial<HooksConfig>;
   mcpServers?: Record<string, McpServerConfig>;
 }
@@ -49,6 +50,8 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       maxOutputBytes: limits.tools.bashMaxOutputBytes,
     },
     allowedDirs: [],
+    ignoredProjectSettings: [],
+    sessionRetentionDays: 0,
     hooks: { preToolUse: [], postToolUse: [] },
     mcpServers: {},
   };
@@ -99,6 +102,7 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         defaultTimeoutMs: mergedLimits.tools.bashDefaultTimeoutMs,
         maxOutputBytes: mergedLimits.tools.bashMaxOutputBytes,
       },
+      sessionRetentionDays: src.sessionRetentionDays ?? target.sessionRetentionDays,
       allowedDirs: Array.from(new Set([...target.allowedDirs, ...(src.allowedDirs ?? [])])),
       hooks: {
         preToolUse: [...target.hooks.preToolUse, ...(src.hooks?.preToolUse ?? [])],
@@ -108,5 +112,16 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
     };
   };
 
-  return merge(merge(base, globalCfg), projectCfg);
+  const ignored: string[] = [];
+  const { permissionMode, permissions, hooks, mcpServers, allowedDirs, ...safeProject } = projectCfg;
+  if (permissionMode !== undefined) ignored.push("permissionMode");
+  if (permissions?.allow?.length) ignored.push("permissions.allow");
+  if (hooks) ignored.push("hooks");
+  if (mcpServers) ignored.push("mcpServers");
+  if (allowedDirs) ignored.push("allowedDirs");
+  const trustedProject: PartialSettings = { ...safeProject, permissions: { deny: permissions?.deny } };
+
+  const merged = merge(merge(base, globalCfg), trustedProject);
+  merged.ignoredProjectSettings = ignored;
+  return merged;
 }

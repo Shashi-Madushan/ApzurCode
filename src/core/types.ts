@@ -38,6 +38,7 @@ export interface CompactionPayload {
   preTokens: number;
   postTokens: number;
   focus?: string;
+  firstKeptEntryId?: string;
 }
 
 export type SessionEntryType =
@@ -79,6 +80,8 @@ export interface AgentConfig {
     maxOutputBytes: number;
   };
   allowedDirs: string[];
+  ignoredProjectSettings: string[];
+  sessionRetentionDays: number;
   hooks: HooksConfig;
   mcpServers: Record<string, McpServerConfig>;
 }

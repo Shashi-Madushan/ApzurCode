@@ -225,6 +225,13 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   const subagentBlocks = new Map<string, { block: ChatBlock; label: string; tools: number }>();
   let mcpClients: McpClient[] = [];
   const customCommands = loadCustomCommands(opts.workspaceRoot);
+  SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
+  if (config.ignoredProjectSettings.length > 0) {
+    blocks.push({
+      kind: "system",
+      text: `Ignored project-level settings for safety: ${config.ignoredProjectSettings.join(", ")}. Set them in ~/.forge/settings.json to enable.`,
+    });
+  }
 
   if (Object.keys(config.mcpServers).length > 0) {
     void connectMcpServers(config.mcpServers, opts.workspaceRoot).then((res) => {

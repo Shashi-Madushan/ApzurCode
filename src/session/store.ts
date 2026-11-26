@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, getCheckpointsDir, getSessionsDir } from "../config/paths.ts";
 import type { SessionEntry, SessionEntryType, TokenUsage } from "../core/types.ts";
@@ -10,6 +10,22 @@ export interface SessionSummary {
   updatedAt: number;
   entryCount: number;
   preview: string;
+}
+
+const HEAD_BYTES = 64 * 1024;
+
+function readSessionHead(filePath: string, size: number): { head: string; entryCount: number } {
+  const fd = openSync(filePath, "r");
+  try {
+    const buf = Buffer.alloc(Math.min(size, HEAD_BYTES));
+    const read = readSync(fd, buf, 0, buf.length, 0);
+    const head = buf.subarray(0, read).toString("utf8");
+    const headLines = head.split("\n").length - 1;
+    const entryCount = size <= HEAD_BYTES ? headLines : Math.round((headLines / Math.max(1, read)) * size);
+    return { head, entryCount };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function generateId(prefix = "n"): string {
@@ -134,14 +150,18 @@ export class SessionStore {
       const full = join(dir, file);
       const sessionId = file.replace(/\.jsonl$/, "");
       let updatedAt = 0;
+      let updatedSize = 0;
       try {
-        updatedAt = statSync(full).mtimeMs;
+        const st = statSync(full);
+        updatedAt = st.mtimeMs;
+        updatedSize = st.size;
       } catch {
         continue;
       }
-      const lines = readFileSync(full, "utf8").split(/\r?\n/).filter(Boolean);
+      const { head, entryCount } = readSessionHead(full, updatedSize);
       let preview = "(empty session)";
-      for (const line of lines) {
+      for (const line of head.split(/\r?\n/)) {
+        if (!line) continue;
         try {
           const entry = JSON.parse(line) as SessionEntry<{ content?: string }>;
           if (entry.type === "user_message" && entry.payload?.content) {
@@ -149,13 +169,23 @@ export class SessionStore {
             break;
           }
         } catch {
-          // ignore
+          continue;
         }
       }
-      summaries.push({ sessionId, filePath: full, updatedAt, entryCount: lines.length, preview });
+      summaries.push({ sessionId, filePath: full, updatedAt, entryCount, preview });
     }
 
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  static pruneOlderThan(workspaceRoot: string, days: number, keepNewest = 10): string[] {
+    if (days <= 0) return [];
+    const cutoff = Date.now() - days * 86_400_000;
+    const stale = SessionStore.listSessions(workspaceRoot)
+      .slice(keepNewest)
+      .filter((s) => s.updatedAt < cutoff)
+      .map((s) => s.sessionId);
+    return SessionStore.deleteSessions(workspaceRoot, stale).deleted;
   }
 
   static deleteSessions(

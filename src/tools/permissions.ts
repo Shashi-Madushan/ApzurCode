@@ -7,7 +7,8 @@ export interface PermissionRequest {
   toolName: string;
   mutating: boolean;
   summary: string;
-  ruleKey: string; // e.g. "bash(npm test)" or "edit_file(src/index.ts)"
+  ruleKey: string;
+  agentName?: string;
 }
 
 export type PermissionPromptFn = (
@@ -64,7 +65,8 @@ export class PermissionEngine {
     if (this.mode === "plan") return "deny";
 
     // 4. Session-scoped or configured allow rules
-    if (this.sessionAllows.has(req.ruleKey) || this.sessionAllows.has(req.toolName)) {
+    const scope = req.agentName ? `${req.agentName}|` : "";
+    if (this.sessionAllows.has(scope + req.ruleKey) || this.sessionAllows.has(scope + req.toolName)) {
       return "allow";
     }
     const chained = req.toolName === "bash" && Boolean(rawCommand && hasShellMeta(rawCommand));
@@ -76,7 +78,7 @@ export class PermissionEngine {
 
     // 5. Mode defaults
     if (this.mode === "accept-edits") {
-      if (req.toolName === "write_file" || req.toolName === "edit_file" || req.toolName === "memory_write") {
+      if (req.toolName === "write_file" || req.toolName === "edit_file" || req.toolName === "multi_edit") {
         return "allow";
       }
       return "prompt";
@@ -156,7 +158,7 @@ export class PermissionEngine {
       return { allowed: false, reason: `Cancelled by user while awaiting permission for ${req.summary}.` };
     }
     if (answer === "session") {
-      this.sessionAllows.add(req.ruleKey);
+      this.sessionAllows.add(`${req.agentName ? `${req.agentName}|` : ""}${req.ruleKey}`);
       return { allowed: true };
     }
     if (answer === "once") {

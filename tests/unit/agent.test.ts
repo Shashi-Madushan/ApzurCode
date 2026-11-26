@@ -32,6 +32,13 @@ function sse(chunks: string[]): Response {
 
 const text = (t: string) => sse([`data: {"choices":[{"delta":{"content":${JSON.stringify(t)}},"finish_reason":"stop"}]}\n\n`, "data: [DONE]\n\n"]);
 
+const textWithUsage = (t: string, prompt: number, completion: number) =>
+  sse([
+    `data: {"choices":[{"delta":{"content":${JSON.stringify(t)}},"finish_reason":"stop"}]}\n\n`,
+    `data: {"usage":{"prompt_tokens":${prompt},"completion_tokens":${completion}}}\n\n`,
+    "data: [DONE]\n\n",
+  ]);
+
 const toolCall = (calls: Array<{ id: string; name: string; args: unknown }>, finish = "tool_calls") =>
   sse([
     `data: {"choices":[{"delta":{"tool_calls":[${calls
@@ -249,6 +256,95 @@ describe("loop robustness", () => {
       const res = await h.agent.runTurn("loop forever");
       expect(res.finalText).toBe("final report");
       expect(toolsSeen[toolsSeen.length - 1]).toBeUndefined();
+      const stored = h.store.getAllEntries().map((e) => JSON.stringify(e.payload));
+      expect(stored.some((p) => p.includes("Step budget"))).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("subagent accounting and safety", () => {
+  test("caps the child report and credits child tokens to the parent", async () => {
+    const h = await harness(
+      () => textWithUsage("r".repeat(500), 10, 5),
+      (_root, config) => {
+        config.limits.agent.subAgentReportMaxChars = 50;
+      }
+    );
+    try {
+      const res = await h.agent.spawn("explore").run("go");
+      expect(res.finalText.length).toBeLessThan(200);
+      expect(res.finalText).toContain("report truncated");
+      expect(h.agent.getTotalTokens()).toBe(15);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("a failed child leaves a transcript on disk", async () => {
+    const h = await harness(() => text(""));
+    try {
+      const res = await h.agent.spawn("explore").run("go");
+      expect(res.ok).toBe(false);
+      const logPath = /transcript: (.+)\)/.exec(res.error ?? "")?.[1];
+      expect(logPath).toBeTruthy();
+      expect(existsSync(logPath!)).toBe(true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("a child's session approval does not leak to the main agent or siblings", async () => {
+    const config = createDefaultConfig("/work");
+    config.permissionMode = "manual";
+    let prompts = 0;
+    const engine = new PermissionEngine(config, async () => {
+      prompts++;
+      return "session";
+    });
+    const req = (agentName?: string) => ({ toolName: "write_file", mutating: true, summary: "w", ruleKey: "write_file(a.ts)", agentName });
+    const signal = new AbortController().signal;
+
+    await engine.check(req("explore-1"), undefined, signal);
+    await engine.check(req("explore-1"), undefined, signal);
+    expect(prompts).toBe(1);
+    await engine.check(req(), undefined, signal);
+    await engine.check(req("explore-2"), undefined, signal);
+    expect(prompts).toBe(3);
+  });
+
+  test("runTurn refuses to run re-entrantly", async () => {
+    const h = await harness(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return text("slow");
+    });
+    try {
+      const first = h.agent.runTurn("one");
+      await expect(h.agent.runTurn("two")).rejects.toThrow("already running");
+      await first;
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("a memory_write is visible in the system prompt on the next step", async () => {
+    const systems: string[] = [];
+    const h = await harness(
+      (body) => {
+        systems.push(body.messages[0]!.content);
+        return body.messages.some((m) => m.role === "tool")
+          ? text("saved")
+          : toolCall([{ id: "m", name: "memory_write", args: { section: "Conv", content: "- prefer bun" } }]);
+      },
+      (_root, config) => {
+        config.permissionMode = "auto";
+      }
+    );
+    try {
+      await h.agent.runTurn("remember this");
+      expect(systems[0]).not.toContain("prefer bun");
+      expect(systems[1]).toContain("prefer bun");
     } finally {
       h.cleanup();
     }

@@ -89,10 +89,14 @@ export class ToolRegistry {
       };
     }
 
+    const agentTag = ctx.agentName ? `[${ctx.agentName}] ` : "";
     const summary =
-      name === "bash"
+      agentTag +
+      (name === "bash"
         ? `bash(${String(parsedArgs.command ?? "").slice(0, 240)})`
-        : `${name}(${String(parsedArgs.path ?? parsedArgs.pattern ?? parsedArgs.section ?? "")})`;
+        : name === "memory_write"
+          ? `memory_write(${String(parsedArgs.section ?? "")}: ${String(parsedArgs.content ?? "").slice(0, 200)})`
+          : `${name}(${String(parsedArgs.path ?? parsedArgs.pattern ?? parsedArgs.section ?? parsedArgs.url ?? "")})`);
 
     const ruleKey =
       name === "bash"
@@ -100,7 +104,7 @@ export class ToolRegistry {
         : `${name}(${String(parsedArgs.path ?? "*")})`;
 
     const perm = await permissions.check(
-      { toolName: name, mutating: tool.mutating, summary, ruleKey },
+      { toolName: name, mutating: tool.mutating, summary, ruleKey, agentName: ctx.agentName },
       name === "bash" ? String(parsedArgs.command ?? "") : undefined,
       ctx.signal
     );

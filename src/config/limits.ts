@@ -17,6 +17,8 @@ export interface LimitsConfig {
     subAgentMaxSteps: number;
     /** Concurrent subagent runs across the whole agent tree */
     maxParallelSubAgents: number;
+    /** Max characters of a subagent's final report returned to its parent */
+    subAgentReportMaxChars: number;
   };
   compaction: {
     /** Enable automatic context compaction */
@@ -124,6 +126,7 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     maxSubAgentDepth: 1,
     subAgentMaxSteps: 20,
     maxParallelSubAgents: 3,
+    subAgentReportMaxChars: 12000,
   },
   compaction: {
     autoCompact: true,

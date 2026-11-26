@@ -26,9 +26,12 @@ You MUST output the following exact Markdown sections (write "None" if a section
 Be dense, exact, and factual. Preserve file paths, symbol names, CLI commands, and error messages verbatim.`;
 }
 
-export function buildCompactionUserPrompt(transcript: string, focus?: string): string {
+export function buildCompactionUserPrompt(transcript: string, focus?: string, previousSummary?: string): string {
   const focusClause = focus
     ? `\n\nSPECIAL COMPACTION FOCUS FROM USER:\n${focus}\n`
     : "";
-  return `Compress the following coding session history into the required structured handoff sections.${focusClause}\n\n<session_history>\n${transcript}\n</session_history>`;
+  const previousClause = previousSummary
+    ? `\n\nAn existing summary of EARLIER history follows. Merge the new history into it: keep facts that still matter, drop obsolete ones, and keep the same sections.\n<previous_summary>\n${previousSummary}\n</previous_summary>`
+    : "";
+  return `Compress the following coding session history into the required structured handoff sections.${focusClause}${previousClause}\n\n<session_history>\n${transcript}\n</session_history>`;
 }

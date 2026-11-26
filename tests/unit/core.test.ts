@@ -174,6 +174,7 @@ describe("Tier 1 Pruner & Session Tree", () => {
     try {
       writeFileSync(join(tmp, "agent.md"), "Always use strict TypeScript.\n", "utf8");
       const config = createDefaultConfig(tmp);
+      config.permissionMode = "auto";
       const events = new EventBus();
       const registry = new ProviderRegistry();
       const router = new ModelRouter(registry, events);

@@ -1,21 +1,24 @@
-import { ContextCompactor } from "../context/compactor.ts";
-import { pruneMessagesDeterministically } from "../context/pruner.ts";
-import { computeEffectiveWindow, estimateConversationTokens } from "../context/token-counter.ts";
+import { ContextManager, type ContextStats } from "../context/context-manager.ts";
+import { estimateToolSchemaTokens } from "../context/token-counter.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import type { ModelRouter } from "../providers/router.ts";
 import { ProviderHttpError } from "../providers/types.ts";
 import { loadProjectMemory } from "../session/project-memory.ts";
+import { getSubagentLogsDir } from "../config/paths.ts";
 import { SessionStore } from "../session/store.ts";
 import { reconstructActiveMessages } from "../session/tree.ts";
 import type { CheckpointManager } from "../tools/checkpoints.ts";
 import type { PermissionEngine } from "../tools/permissions.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { SubAgentOutcome, ToolDefinition } from "../tools/types.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { EventBus } from "./events.ts";
+import { streamModelResponse, type StreamedResponse } from "./model-stream.ts";
 import { buildDynamicTurnContext, buildSystemPrompt } from "./prompt-builder.ts";
 import { loadProfiles, MAIN_PROFILE, type AgentProfile, type ToolScope } from "./profiles.ts";
 import { Semaphore } from "./semaphore.ts";
-import type { AgentConfig, ChatMessage, ProviderModelRef, TokenUsage, ToolCall } from "./types.ts";
+import type { AgentConfig, ChatMessage, ProviderModelRef, ToolCall } from "./types.ts";
 
 export interface AgentDeps {
   config: AgentConfig;
@@ -37,6 +40,7 @@ export interface AgentOptions {
   depth?: number;
   attributionNodeId?: string;
   parentEvents?: EventBus;
+  parent?: Agent;
   name?: string;
   description?: string;
 }
@@ -76,13 +80,13 @@ export class Agent {
 
   private deps: AgentDeps;
   private options: AgentOptions;
-  private compactor: ContextCompactor;
+  private context: ContextManager;
+  private pendingNotes: string[] = [];
   private systemPrompt: string;
   private cwd: string;
   private activeModelRef: ProviderModelRef;
   private steeringQueue: string[] = [];
   private activeAbort: AbortController | null = null;
-  private lastKnownPromptTokens = 0;
   private totalSessionTokens = 0;
   private fileState = new Map<string, number>();
 
@@ -97,7 +101,14 @@ export class Agent {
     this.depth = opts.depth ?? 0;
     this.id = this.depth === 0 ? "main" : `agent_${++agentCounter}`;
     this.name = opts.name ?? (this.depth === 0 ? "main" : `${this.profile.name}-${agentCounter}`);
-    this.compactor = new ContextCompactor(deps.router, this.deps.events);
+    this.context = new ContextManager({
+      config: this.deps.config,
+      events: this.deps.events,
+      registry: this.deps.registry,
+      router: this.deps.router,
+      store: this.deps.store,
+      checkpoints: this.deps.checkpoints,
+    });
     this.cwd = opts.cwd ?? deps.config.workspaceRoot;
     this.activeModelRef = initialModelRef ?? deps.registry.getPrimaryRef();
     this.systemPrompt = this.buildPrompt();
@@ -137,23 +148,20 @@ export class Agent {
     this.systemPrompt = this.buildPrompt();
   }
 
-  resetContextMetrics(): void {
-    this.lastKnownPromptTokens = 0;
+  addTokens(n: number): void {
+    this.totalSessionTokens += n;
   }
 
-  getContextStats(): { tokens: number; contextWindow: number; effectiveWindow: number; ratio: number; totalTokens: number } {
-    const spec = this.deps.registry.getModelSpec(this.activeModelRef.providerId, this.activeModelRef.modelId);
-    const messages = reconstructActiveMessages(this.deps.store);
-    const estimated = estimateConversationTokens(this.systemPrompt, messages);
-    const tokens = Math.max(estimated, this.lastKnownPromptTokens);
-    const effectiveWindow = computeEffectiveWindow(spec.contextWindow, spec.maxOutputTokens);
-    return {
-      tokens,
-      contextWindow: spec.contextWindow,
-      effectiveWindow,
-      ratio: Math.min(1, tokens / effectiveWindow),
-      totalTokens: this.totalSessionTokens,
-    };
+  resetContextMetrics(): void {
+    this.context.resetMetrics();
+  }
+
+  private toolSchemaTokens(): number {
+    return estimateToolSchemaTokens(this.deps.tools.listSchemas());
+  }
+
+  getContextStats(): ContextStats {
+    return this.context.getStats(this.systemPrompt, this.toolSchemaTokens(), this.activeModelRef, this.totalSessionTokens);
   }
 
   queueSteering(message: string): void {
@@ -197,6 +205,7 @@ export class Agent {
         cwd: overrides.cwd ?? this.cwd,
         attributionNodeId: overrides.attributionNodeId,
         parentEvents: this.deps.events,
+        parent: this,
         description: overrides.description,
       }
     );
@@ -267,6 +276,16 @@ export class Agent {
       release();
     }
 
+    const cap = this.deps.config.limits.agent.subAgentReportMaxChars;
+    if (result.finalText.length > cap) {
+      result.finalText = `${result.finalText.slice(0, cap)}\n... [report truncated: ${result.finalText.length - cap} chars omitted]`;
+    }
+    this.options.parent?.addTokens(tokens);
+    if (!result.ok && !result.aborted) {
+      const logPath = this.dumpTranscript();
+      if (logPath) result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
+    }
+
     parentEvents?.emit({
       type: "subagent_end",
       ...base,
@@ -277,31 +296,36 @@ export class Agent {
     return result;
   }
 
+  private dumpTranscript(): string | undefined {
+    try {
+      const dir = getSubagentLogsDir();
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${this.name}-${Date.now()}.jsonl`);
+      writeFileSync(file, this.deps.store.getAllEntries().map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
+      return file;
+    } catch {
+      return undefined;
+    }
+  }
+
   async manualCompact(focus?: string): Promise<string> {
-    const spec = this.deps.registry.getModelSpec(this.activeModelRef.providerId, this.activeModelRef.modelId);
-    const messages = reconstructActiveMessages(this.deps.store);
-    if (messages.length === 0) return "Nothing to compact yet.";
+    if (reconstructActiveMessages(this.deps.store).length === 0) return "Nothing to compact yet.";
 
     const controller = new AbortController();
     this.activeAbort = controller;
     try {
-      const result = await this.compactor.compact({
-        store: this.deps.store,
-        messages,
+      const result = await this.context.compact({
         systemPrompt: this.systemPrompt,
-        compactionModelRef: this.deps.registry.getCompactionRef(),
-        contextWindow: spec.contextWindow,
-        maxOutputTokens: spec.maxOutputTokens,
-        config: this.deps.config,
-        checkpoints: this.deps.checkpoints,
+        toolTokens: this.toolSchemaTokens(),
+        modelRef: this.activeModelRef,
+        signal: controller.signal,
         reason: "manual",
         focus,
-        signal: controller.signal,
       });
       if (!result.compacted || !result.payload) {
-        return result.thrashingError ?? "Session is already compact.";
+        return result.thrashingError ?? result.message ?? "Session is already compact.";
       }
-      this.lastKnownPromptTokens = result.payload.postTokens;
+      this.reloadProjectMemory();
       return `Compacted context: ${result.payload.preTokens} -> ${result.payload.postTokens} tokens.`;
     } finally {
       this.activeAbort = null;
@@ -316,6 +340,7 @@ export class Agent {
   }
 
   async runTurn(userPrompt: string): Promise<{ finalText: string; steps: number; aborted: boolean }> {
+    if (this.activeAbort) throw new Error("Agent is already running; wait for it to finish or abort it first.");
     const controller = new AbortController();
     this.activeAbort = controller;
     const { events, config, store } = this.deps;
@@ -341,67 +366,47 @@ export class Agent {
         steps++;
         const isLastStep = steps === maxSteps;
         if (isLastStep && maxSteps > 1) {
-          store.append("user_message", {
-            content:
-              "[System] Step budget reached. Do not call tools. Reply now with a final report of what is done and what remains.",
-          });
+          this.pendingNotes.push(
+            "[System] Step budget reached. Do not call tools. Reply now with a final report of what is done and what remains."
+          );
         }
 
         const modelSpec = this.deps.registry.getModelSpec(
           this.activeModelRef.providerId,
           this.activeModelRef.modelId
         );
-        const effectiveWindow = computeEffectiveWindow(modelSpec.contextWindow, modelSpec.maxOutputTokens);
+        const toolsEnabled = modelSpec.supportsTools && (!isLastStep || maxSteps === 1);
+        const toolTokens = toolsEnabled ? this.toolSchemaTokens() : 0;
 
-        let activeMessages = reconstructActiveMessages(store);
-        let estimatedTokens = estimateConversationTokens(this.systemPrompt, activeMessages);
-
-        if (estimatedTokens >= effectiveWindow * config.compaction.pruneThresholdRatio) {
-          const cLim = config.limits.compaction;
-          const pruned = pruneMessagesDeterministically(
-            activeMessages,
-            cLim.prunerRecentProtectCount,
-            cLim.prunerAgedOutputMaxChars,
-            cLim.prunerAgedOutputKeepChars
-          );
-          activeMessages = pruned.messages;
-          estimatedTokens = estimateConversationTokens(this.systemPrompt, activeMessages);
+        const prepared = await this.context.prepare({
+          systemPrompt: this.systemPrompt,
+          toolTokens,
+          modelRef: this.activeModelRef,
+          signal: controller.signal,
+        });
+        if (prepared.error) {
+          events.emit({ type: "error", message: prepared.error });
+          break;
         }
+        if (prepared.compacted) this.reloadProjectMemory();
 
-        if (config.compaction.autoCompact && estimatedTokens >= effectiveWindow * config.compaction.compactThresholdRatio) {
-          const compactRes = await this.compactor.compact({
-            store,
-            messages: activeMessages,
-            systemPrompt: this.systemPrompt,
-            compactionModelRef: this.deps.registry.getCompactionRef(),
-            contextWindow: modelSpec.contextWindow,
-            maxOutputTokens: modelSpec.maxOutputTokens,
-            config,
-            checkpoints: this.deps.checkpoints,
-            reason: "auto",
-            signal: controller.signal,
-          });
-          if (compactRes.thrashingError) {
-            events.emit({ type: "error", message: compactRes.thrashingError });
-            break;
-          }
-          if (compactRes.compacted) {
-            if (compactRes.payload) this.lastKnownPromptTokens = compactRes.payload.postTokens;
-            this.reloadProjectMemory();
-            activeMessages = reconstructActiveMessages(store);
-          }
+        const requestMessages: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...prepared.messages];
+        if (this.pendingNotes.length > 0) {
+          requestMessages.push({ role: "user", content: this.pendingNotes.join("\n") });
+          this.pendingNotes = [];
         }
+        const rawEstimate = this.context.rawEstimate(this.systemPrompt, prepared.messages, toolTokens);
 
-        const requestMessages: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...activeMessages];
-        const { assistantText, thinkingText, toolCalls, usage, finishReason } = await this.invokeModelWithOverflowRecovery(
+        const { assistantText, thinkingText, toolCalls, usage, finishReason } = await this.streamWithOverflowRecovery(
           requestMessages,
           modelSpec,
           controller.signal,
-          !isLastStep || maxSteps === 1
+          toolsEnabled,
+          toolTokens
         );
 
         if (usage) {
-          this.lastKnownPromptTokens = usage.promptTokens;
+          this.context.recordUsage(usage, rawEstimate);
           this.totalSessionTokens += usage.promptTokens + usage.completionTokens;
           events.emit({
             type: "usage",
@@ -413,19 +418,16 @@ export class Agent {
 
         if (finishReason === "length" && toolCalls.length > 0) {
           store.append("assistant_message", { content: assistantText, thinking: thinkingText || undefined }, usage);
-          store.append("user_message", {
-            content:
-              "[System Guard] Your response hit the output token limit and its tool calls were discarded. Retry with smaller steps, for example write large files in several parts.",
-          });
+          this.pendingNotes.push(
+            "[System Guard] Your response hit the output token limit and its tool calls were discarded. Retry with smaller steps, for example write large files in several parts."
+          );
           finalText = assistantText;
           continue;
         }
 
         if (!assistantText.trim() && toolCalls.length === 0 && emptyRetries < 1 && !controller.signal.aborted) {
           emptyRetries++;
-          store.append("user_message", {
-            content: "[System] Your last response was empty. Continue the task, or state that it is complete.",
-          });
+          this.pendingNotes.push("[System] Your last response was empty. Continue the task, or state that it is complete.");
           continue;
         }
 
@@ -442,7 +444,7 @@ export class Agent {
         finalText = assistantText;
 
         if (toolCalls.length === 0) {
-          this.compactor.resetThrashingCounter();
+          this.context.resetThrashingCounter();
           if (this.steeringQueue.length > 0 && !controller.signal.aborted) {
             this.drainSteering();
             continue;
@@ -495,6 +497,7 @@ export class Agent {
                 events.emit({ type: "tool_output_delta", toolCallId: tc.id, chunk });
               },
               fileState: this.fileState,
+              agentName: this.depth > 0 ? this.name : undefined,
               askUser: this.depth === 0 ? this.deps.askUser : undefined,
               getPermissionMode: () => this.deps.permissions.getMode(),
               setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
@@ -520,6 +523,8 @@ export class Agent {
             },
             this.deps.permissions
           );
+
+          if (tc.name === "memory_write" && result.ok) this.reloadProjectMemory();
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -591,98 +596,45 @@ export class Agent {
     }
   }
 
-  private async invokeModelWithOverflowRecovery(
+  private async streamWithOverflowRecovery(
     messages: ChatMessage[],
-    modelSpec: { contextWindow: number; maxOutputTokens: number; supportsTools: boolean },
+    modelSpec: { contextWindow: number; maxOutputTokens: number },
     signal: AbortSignal,
-    allowTools: boolean,
+    toolsEnabled: boolean,
+    toolTokens: number,
     retriedOverflow = false
-  ): Promise<{
-    assistantText: string;
-    thinkingText: string;
-    toolCalls: ToolCall[];
-    usage?: TokenUsage;
-    finishReason?: string;
-  }> {
-    let assistantText = "";
-    let thinkingText = "";
-    let usage: TokenUsage | undefined;
-    let finishReason: string | undefined;
-    const toolCallMap = new Map<number, { id: string; name: string; arguments: string }>();
+  ): Promise<StreamedResponse> {
     const { events, config, store } = this.deps;
-
     try {
-      for await (const { event } of this.deps.router.streamWithFailover(
+      return await streamModelResponse(
+        this.deps.router,
+        events,
         this.activeModelRef,
         {
           messages,
-          tools: modelSpec.supportsTools && allowTools ? this.deps.tools.listSchemas() : undefined,
+          tools: toolsEnabled ? this.deps.tools.listSchemas() : undefined,
           maxTokens: Math.min(modelSpec.maxOutputTokens, config.limits.agent.maxOutputTokensPerTurn),
         },
-        signal,
-        true
-      )) {
-        if (event.type === "thinking_delta") {
-          thinkingText += event.text;
-          events.emit({ type: "thinking_delta", text: event.text });
-        } else if (event.type === "text_delta") {
-          assistantText += event.text;
-          events.emit({ type: "text_delta", text: event.text });
-        } else if (event.type === "tool_call_delta") {
-          const existing = toolCallMap.get(event.index) ?? {
-            id: event.id || `call_${event.index}_${Date.now()}`,
-            name: "",
-            arguments: "",
-          };
-          if (event.id) existing.id = event.id;
-          if (event.name) existing.name += event.name;
-          if (event.argumentsDelta) existing.arguments += event.argumentsDelta;
-          toolCallMap.set(event.index, existing);
-        } else if (event.type === "usage") {
-          usage = event.usage;
-        } else if (event.type === "done") {
-          finishReason = event.finishReason;
-        }
-      }
+        signal
+      );
     } catch (err) {
-      if (err instanceof ProviderHttpError && err.isContextOverflow && !retriedOverflow) {
-        events.emit({
-          type: "warning",
-          message: "Provider reported context length overflow; triggering emergency compaction...",
-        });
-        const compactRes = await this.compactor.compact({
-          store,
-          messages: reconstructActiveMessages(store),
-          systemPrompt: this.systemPrompt,
-          compactionModelRef: this.deps.registry.getCompactionRef(),
-          contextWindow: modelSpec.contextWindow,
-          maxOutputTokens: modelSpec.maxOutputTokens,
-          config,
-          checkpoints: this.deps.checkpoints,
-          reason: "overflow",
-          signal,
-        });
-        if (!compactRes.compacted) {
-          throw err;
-        }
-        if (compactRes.payload) {
-          this.lastKnownPromptTokens = compactRes.payload.postTokens;
-        }
-        this.reloadProjectMemory();
-        const compactedMessages: ChatMessage[] = [
-          { role: "system", content: this.systemPrompt },
-          ...reconstructActiveMessages(store),
-        ];
-        return this.invokeModelWithOverflowRecovery(compactedMessages, modelSpec, signal, allowTools, true);
-      }
-      throw err;
+      if (!(err instanceof ProviderHttpError && err.isContextOverflow) || retriedOverflow) throw err;
+
+      events.emit({
+        type: "warning",
+        message: "Provider reported context length overflow; triggering emergency compaction...",
+      });
+      const res = await this.context.compact({
+        systemPrompt: this.systemPrompt,
+        toolTokens,
+        modelRef: this.activeModelRef,
+        signal,
+        reason: "overflow",
+      });
+      if (!res.compacted) throw err;
+      this.reloadProjectMemory();
+      const compacted: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...reconstructActiveMessages(store)];
+      return this.streamWithOverflowRecovery(compacted, modelSpec, signal, toolsEnabled, toolTokens, true);
     }
-
-    const toolCalls: ToolCall[] = Array.from(toolCallMap.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([, tc]) => tc)
-      .filter((tc) => Boolean(tc.name));
-
-    return { assistantText, thinkingText, toolCalls, usage, finishReason };
   }
 }

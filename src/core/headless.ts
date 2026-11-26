@@ -29,6 +29,11 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   if (params.allowRules) config.permissions.allow.push(...params.allowRules);
   if (params.maxSteps) config.maxStepsPerTurn = params.maxSteps;
 
+  if (config.ignoredProjectSettings.length > 0) {
+    process.stderr.write(`Warning: ignored project-level settings: ${config.ignoredProjectSettings.join(", ")}\n`);
+  }
+  SessionStore.pruneOlderThan(params.workspaceRoot, config.sessionRetentionDays);
+
   const events = new EventBus();
   let hadError = false;
   let totalTokens = 0;

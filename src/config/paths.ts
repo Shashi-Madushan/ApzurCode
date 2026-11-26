@@ -19,6 +19,10 @@ export function getProjectSettingsPath(workspaceRoot: string): string {
   return join(resolve(workspaceRoot), ".forge", "settings.json");
 }
 
+export function getSubagentLogsDir(): string {
+  return join(getForgeHome(), "subagent-logs");
+}
+
 export function getGlobalProfilesDir(): string {
   return join(getForgeHome(), "agents");
 }

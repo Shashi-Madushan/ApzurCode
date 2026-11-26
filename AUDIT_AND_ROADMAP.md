@@ -77,3 +77,22 @@ maxSteps: 10
 ---
 You are a strict code reviewer...
 ```
+
+## 5. Memory and context fixes
+
+| Problem | Fix |
+|---|---|
+| Repo-controlled hooks/MCP/allow rules/dirs | Only global `~/.forge/settings.json` may set `hooks`, `mcpServers`, `allowedDirs`, `permissions.allow`, `permissionMode`; ignored project keys are reported at startup |
+| `/rewind` broken after compaction | Compaction no longer re-appends messages; the compaction node records `firstKeptEntryId`, so entry ids and checkpoints stay valid |
+| Late, uncalibrated compaction | Tool-schema tokens counted; estimate calibrated from provider `promptTokens` (`ContextManager`) |
+| Compaction overflowing its own model | Rolling chunked summarization sized to the compaction model's window; previous summary is merged, not re-summarized; non-shrinking summaries rejected |
+| Stale/duplicated verified-state blocks | Old block stripped before merging |
+| Memory poisoning, silent loss of newest notes | Notes sanitized (no headings, length caps), deduped, appended per section, oldest evicted at the cap, loaded newest-first, atomic write, labelled untrusted in the prompt; `memory_write` now prompts in `accept-edits` |
+| Memory invisible until compaction | System prompt reloaded after a successful `memory_write` |
+| Pruner dropped real errors / kept huge args | Errors collapse only when the same command/path later succeeded; aged tool-call arguments trimmed (JSON stays valid) |
+| Nudges polluting history | Step-budget, empty-response and token-limit notes are sent with the request only |
+| Subagent leaks | Report capped, tokens credited to parent, failed-child transcript saved under `~/.forge/subagent-logs`, permission prompts name the agent, session approvals scoped per agent |
+| Resume/scale | Checkpoint ledger restored on resume; session previews use a bounded read; optional `sessionRetentionDays`; git branch lookup cached; `runTurn` guards re-entrancy |
+| Agent god class | Context handling moved to `ContextManager`, streaming to `model-stream.ts` |
+
+Still open: project memory is keyed by a hash of the workspace path (moving the repo or using a worktree starts empty), `src/tui/app.ts` is still a large untested closure, and `maxStepsPerTurn` exists both top-level and in `limits.agent`.

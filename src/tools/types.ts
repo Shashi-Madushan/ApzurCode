@@ -21,6 +21,7 @@ export interface ToolExecutionContext {
   spawnSubAgent?: (req: SubAgentRequest) => Promise<SubAgentOutcome>;
   askUser?: (question: string) => Promise<string>;
   fileState?: Map<string, number>;
+  agentName?: string;
   getPermissionMode?: () => PermissionMode;
   setPermissionMode?: (mode: PermissionMode) => void;
 }

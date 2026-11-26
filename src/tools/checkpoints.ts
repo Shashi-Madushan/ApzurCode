@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ensureDir, getCheckpointsDir } from "../config/paths.ts";
 
@@ -25,6 +25,19 @@ export class CheckpointManager {
     this.baseDir = getCheckpointsDir(sessionId);
     this.blobsDir = join(this.baseDir, "blobs");
     this.manifestsDir = join(this.baseDir, "manifests");
+    this.restoreLedger();
+  }
+
+  private restoreLedger(): void {
+    if (!existsSync(this.manifestsDir)) return;
+    for (const file of readdirSync(this.manifestsDir)) {
+      try {
+        const manifest = JSON.parse(readFileSync(join(this.manifestsDir, file), "utf8")) as CheckpointManifest;
+        for (const rec of manifest.files) this.modifiedFilesLedger.add(rec.filePath);
+      } catch {
+        continue;
+      }
+    }
   }
 
   snapshotFile(nodeId: string, filePath: string): void {

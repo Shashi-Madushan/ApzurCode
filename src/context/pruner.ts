@@ -8,6 +8,29 @@ export interface PruneReport {
   cappedOutputs: number;
 }
 
+function shrinkValue(value: unknown, keepChars: number): unknown {
+  if (typeof value === "string") {
+    return value.length > keepChars * 2 ? `${value.slice(0, keepChars)}...[pruned ${value.length - keepChars} chars]` : value;
+  }
+  if (Array.isArray(value)) return value.map((v) => shrinkValue(v, keepChars));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shrinkValue(v, keepChars)]));
+  }
+  return value;
+}
+
+function shrinkToolArguments(raw: string, keepChars: number): string {
+  try {
+    return JSON.stringify(shrinkValue(JSON.parse(raw), keepChars));
+  } catch {
+    return JSON.stringify({ _pruned: `${raw.length} chars` });
+  }
+}
+
+function errorKey(toolName: string, args: Record<string, unknown>): string {
+  return `${toolName}::${String(args.path ?? args.command ?? args.pattern ?? "")}`;
+}
+
 export function pruneMessagesDeterministically(
   messages: ChatMessage[],
   recentProtectCount = DEFAULT_LIMITS.compaction.prunerRecentProtectCount,
@@ -22,7 +45,7 @@ export function pruneMessagesDeterministically(
   let cappedOutputs = 0;
 
   const latestReadByKey = new Map<string, number>();
-  const latestSuccessByTool = new Map<string, number>();
+  const latestSuccessByKey = new Map<string, number>();
   const defaultReadLimit = DEFAULT_LIMITS.tools.readFileDefaultLines;
 
   for (let i = 0; i < cloned.length; i++) {
@@ -35,12 +58,19 @@ export function pruneMessagesDeterministically(
       latestReadByKey.set(key, i);
     }
     if (msg.toolName && !msg.isError) {
-      latestSuccessByTool.set(msg.toolName, i);
+      latestSuccessByKey.set(errorKey(msg.toolName, args), i);
     }
   }
 
   for (let i = 0; i < cutoff; i++) {
     const msg = cloned[i]!;
+    if (msg.role === "assistant" && msg.toolCalls?.some((tc) => tc.arguments.length > agedMaxChars)) {
+      msg.toolCalls = msg.toolCalls.map((tc) =>
+        tc.arguments.length > agedMaxChars ? { ...tc, arguments: shrinkToolArguments(tc.arguments, agedKeepChars) } : tc
+      );
+      cappedOutputs++;
+      continue;
+    }
     if (msg.role !== "tool") continue;
     const args = (msg.metadata?.args ?? {}) as Record<string, unknown>;
 
@@ -55,7 +85,7 @@ export function pruneMessagesDeterministically(
     }
 
     if (msg.isError && msg.toolName) {
-      const latestOk = latestSuccessByTool.get(msg.toolName);
+      const latestOk = latestSuccessByKey.get(errorKey(msg.toolName, args));
       if (latestOk !== undefined && latestOk > i) {
         const firstLine = msg.content.split(/\r?\n/)[0]?.slice(0, 140) ?? "error";
         msg.content = `[resolved error collapsed: ${firstLine}]`;

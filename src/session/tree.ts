@@ -8,69 +8,75 @@ export interface TreeRenderLine {
   isLeaf: boolean;
 }
 
-/**
- * Reconstruct the active LLM message list from the current leaf back to root,
- * stopping at the most recent compaction node.
- */
+function entryToMessage(entry: SessionEntry): ChatMessage | null {
+  if (entry.type === "user_message") {
+    const p = entry.payload as { content: string };
+    return { role: "user", content: p.content, metadata: { entryId: entry.id } };
+  }
+  if (entry.type === "assistant_message") {
+    const p = entry.payload as { content: string; thinking?: string; toolCalls?: ToolCall[] };
+    return {
+      role: "assistant",
+      content: p.content ?? "",
+      thinking: p.thinking,
+      toolCalls: p.toolCalls,
+      metadata: { entryId: entry.id },
+    };
+  }
+  if (entry.type === "tool_result") {
+    const p = entry.payload as {
+      toolCallId: string;
+      toolName: string;
+      content: string;
+      isError?: boolean;
+      args?: Record<string, unknown>;
+    };
+    return {
+      role: "tool",
+      toolCallId: p.toolCallId,
+      toolName: p.toolName,
+      content: p.content,
+      isError: p.isError,
+      metadata: { entryId: entry.id, args: p.args },
+    };
+  }
+  return null;
+}
+
 export function reconstructActiveMessages(store: SessionStore): ChatMessage[] {
   const path = store.getAncestors();
   if (path.length === 0) return [];
 
-  // Find the latest compaction entry on the active branch
-  let startIndex = 0;
-  let compactionMsg: ChatMessage | null = null;
+  let compactionIdx = -1;
   for (let i = path.length - 1; i >= 0; i--) {
-    const entry = path[i]!;
-    if (entry.type === "compaction") {
-      const payload = entry.payload as CompactionPayload;
-      compactionMsg = {
-        role: "user",
-        content: `[Session Compaction Summary — earlier turns compressed]\n\n${payload.summary}`,
-        metadata: { isCompactionSummary: true, entryId: entry.id },
-      };
-      startIndex = i + 1;
+    if (path[i]!.type === "compaction") {
+      compactionIdx = i;
       break;
     }
   }
 
   const messages: ChatMessage[] = [];
-  if (compactionMsg) {
-    messages.push(compactionMsg);
+  let entries: SessionEntry[] = path;
+
+  if (compactionIdx >= 0) {
+    const compaction = path[compactionIdx]!;
+    const payload = compaction.payload as CompactionPayload;
+    messages.push({
+      role: "user",
+      content: `[Session Compaction Summary — earlier turns compressed]\n\n${payload.summary}`,
+      metadata: { isCompactionSummary: true, entryId: compaction.id },
+    });
+    const keptStart = payload.firstKeptEntryId ? path.findIndex((e) => e.id === payload.firstKeptEntryId) : -1;
+    entries =
+      keptStart >= 0 && keptStart < compactionIdx
+        ? [...path.slice(keptStart, compactionIdx), ...path.slice(compactionIdx + 1)]
+        : path.slice(compactionIdx + 1);
   }
 
-  for (let i = startIndex; i < path.length; i++) {
-    const entry = path[i]!;
-    if (entry.type === "user_message") {
-      const p = entry.payload as { content: string };
-      messages.push({ role: "user", content: p.content, metadata: { entryId: entry.id } });
-    } else if (entry.type === "assistant_message") {
-      const p = entry.payload as { content: string; thinking?: string; toolCalls?: ToolCall[] };
-      messages.push({
-        role: "assistant",
-        content: p.content ?? "",
-        thinking: p.thinking,
-        toolCalls: p.toolCalls,
-        metadata: { entryId: entry.id },
-      });
-    } else if (entry.type === "tool_result") {
-      const p = entry.payload as {
-        toolCallId: string;
-        toolName: string;
-        content: string;
-        isError?: boolean;
-        args?: Record<string, unknown>;
-      };
-      messages.push({
-        role: "tool",
-        toolCallId: p.toolCallId,
-        toolName: p.toolName,
-        content: p.content,
-        isError: p.isError,
-        metadata: { entryId: entry.id, args: p.args },
-      });
-    }
+  for (const entry of entries) {
+    const msg = entryToMessage(entry);
+    if (msg) messages.push(msg);
   }
-
   return messages;
 }
 

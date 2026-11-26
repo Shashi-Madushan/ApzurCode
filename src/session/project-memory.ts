@@ -5,15 +5,29 @@ import { getGlobalAgentsMdPath, getProjectMemoryPath } from "../config/paths.ts"
 
 const INSTRUCTION_FILENAMES = ["AGENTS.md", "AGENT.md", "agents.md", "agent.md", "CLAUDE.md"];
 
-function readCappedFile(filePath: string, maxLines: number, maxBytes: number): string | null {
-  if (!existsSync(filePath)) return null;
-  const raw = readFileSync(filePath, "utf8");
-  const lines = raw.split(/\r?\n/).slice(0, maxLines);
+export function capText(raw: string, maxLines: number, maxBytes: number, keep: "head" | "tail" = "head"): string {
+  let lines = raw.split(/\r?\n/);
+  if (lines.length > maxLines) lines = keep === "tail" ? lines.slice(-maxLines) : lines.slice(0, maxLines);
   let text = lines.join("\n");
-  if (Buffer.byteLength(text, "utf8") > maxBytes) {
-    text = Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8");
+  while (Buffer.byteLength(text, "utf8") > maxBytes && lines.length > 1) {
+    if (keep === "tail") lines.shift();
+    else lines.pop();
+    text = lines.join("\n");
   }
-  return text.trim() || null;
+  while (Buffer.byteLength(text, "utf8") > maxBytes && text.length > 0) {
+    text = keep === "tail" ? text.slice(Math.ceil(text.length * 0.1)) : text.slice(0, Math.floor(text.length * 0.9));
+  }
+  return text;
+}
+
+function readCappedFile(
+  filePath: string,
+  maxLines: number,
+  maxBytes: number,
+  keep: "head" | "tail" = "head"
+): string | null {
+  if (!existsSync(filePath)) return null;
+  return capText(readFileSync(filePath, "utf8"), maxLines, maxBytes, keep).trim() || null;
 }
 
 function findRepoInstructionsFile(startDir: string): string | null {
@@ -63,7 +77,8 @@ export function loadProjectMemory(
   const autoMemory = readCappedFile(
     autoMemoryPath,
     memoryLimits.maxMemoryLines,
-    memoryLimits.maxMemoryBytes
+    memoryLimits.maxMemoryBytes,
+    "tail"
   );
 
   return {
