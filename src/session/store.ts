@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureDir, getSessionsDir } from "../config/paths.ts";
+import { ensureDir, getCheckpointsDir, getSessionsDir } from "../config/paths.ts";
 import type { SessionEntry, SessionEntryType, TokenUsage } from "../core/types.ts";
 
 export interface SessionSummary {
@@ -12,7 +12,7 @@ export interface SessionSummary {
   preview: string;
 }
 
-export function generateId(prefix = "n"): string {
+function generateId(prefix = "n"): string {
   const ts = Date.now().toString(36);
   const rand = randomBytes(4).toString("hex");
   return `${prefix}_${ts}_${rand}`;
@@ -153,5 +153,31 @@ export class SessionStore {
     }
 
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  static deleteSessions(
+    workspaceRoot: string,
+    sessionIds: string[]
+  ): { deleted: string[]; failed: string[] } {
+    const dir = getSessionsDir(workspaceRoot);
+    const deleted: string[] = [];
+    const failed: string[] = [];
+
+    for (const id of sessionIds) {
+      const filePath = join(dir, `${id}.jsonl`);
+      try {
+        if (existsSync(filePath)) {
+          unlinkSync(filePath);
+        }
+        const ckptDir = getCheckpointsDir(id);
+        if (existsSync(ckptDir)) {
+          rmSync(ckptDir, { recursive: true, force: true });
+        }
+        deleted.push(id);
+      } catch {
+        failed.push(id);
+      }
+    }
+    return { deleted, failed };
   }
 }

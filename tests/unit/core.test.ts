@@ -154,6 +154,14 @@ describe("Tier 1 Pruner & Session Tree", () => {
 
       const treeLines = renderSessionTree(reloaded);
       expect(treeLines.length).toBeGreaterThanOrEqual(4);
+
+      // Test multi-session deletion
+      const store2 = new SessionStore(tmp);
+      store2.append("user_message", { content: "another session" });
+      expect(SessionStore.listSessions(tmp).length).toBe(2);
+      const del = SessionStore.deleteSessions(tmp, [store.sessionId, store2.sessionId]);
+      expect(del.deleted.length).toBe(2);
+      expect(SessionStore.listSessions(tmp).length).toBe(0);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

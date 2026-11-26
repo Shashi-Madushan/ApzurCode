@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { hasApiKey, saveCredential } from "../config/credentials.ts";
+import { deleteCredential, hasApiKey, saveCredential } from "../config/credentials.ts";
 import { ensureDir, getProvidersConfigPath } from "../config/paths.ts";
 import type { ProviderModelRef } from "../core/types.ts";
 import { OpenAICompatibleProvider } from "./openai-compat.ts";
@@ -90,6 +90,7 @@ export class ProviderRegistry {
     const before = this.data.providers.length;
     this.data.providers = this.data.providers.filter((p) => p.id !== providerId);
     if (this.data.providers.length !== before) {
+      deleteCredential(providerId);
       this.save();
       return true;
     }

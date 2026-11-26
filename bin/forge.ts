@@ -1,15 +1,13 @@
 #!/usr/bin/env bun
 import { resolve } from "node:path";
-import { runHeadlessPrompt, runInteractiveRepl } from "../src/cli/repl.ts";
 import { BRAND } from "../src/config/branding.ts";
+import { runHeadlessPrompt } from "../src/core/headless.ts";
 import type { PermissionMode } from "../src/core/types.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { runTuiApp } from "../src/tui/app.ts";
 
-const VERSION = BRAND.version;
-
 function printHelp(): void {
-  console.log(`${BRAND.displayName} v${VERSION} — Local-first multi-provider CLI coding agent (Full-Screen TUI)
+  console.log(`${BRAND.displayName} v${BRAND.version} — Local-first multi-provider CLI coding agent
 
 Usage:
   ${BRAND.commandName} [options]
@@ -24,7 +22,6 @@ Options:
   --provider <id>               Override LLM provider (e.g. gemini, groq, openrouter, ollama)
   -m, --model <id>              Override model ID
   --permission-mode <mode>      plan | manual | accept-edits | auto
-  --plain                       Use simple line-by-line REPL instead of full-screen TUI
   -v, --version                 Print version
   -h, --help                    Show help
 `);
@@ -56,21 +53,18 @@ async function main(): Promise<void> {
   let providerOverride: string | undefined;
   let modelOverride: string | undefined;
   let permissionModeOverride: PermissionMode | undefined;
-  let plainMode = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "-v" || arg === "--version") {
-      console.log(`forge v${VERSION}`);
+      console.log(`${BRAND.commandName} v${BRAND.version}`);
       return;
     }
     if (arg === "-h" || arg === "--help") {
       printHelp();
       return;
     }
-    if (arg === "--plain") {
-      plainMode = true;
-    } else if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
+    if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
       prompt = argv[++i];
     } else if (arg === "--output-format" && argv[i + 1]) {
       const val = argv[++i]!;
@@ -100,20 +94,19 @@ async function main(): Promise<void> {
     process.exit(code);
   }
 
-  const interactiveOpts = {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error(`Interactive TUI requires a TTY. For scripts/pipes, use: ${BRAND.commandName} -p "<prompt>"`);
+    process.exit(1);
+  }
+
+  await runTuiApp({
     workspaceRoot,
     sessionId,
     continueLast,
     providerOverride,
     modelOverride,
     permissionModeOverride,
-  };
-
-  if (!plainMode && process.stdin.isTTY && process.stdout.isTTY) {
-    await runTuiApp(interactiveOpts);
-  } else {
-    await runInteractiveRepl(interactiveOpts);
-  }
+  });
 }
 
 main().catch((err) => {

@@ -1,6 +1,6 @@
 import { BRAND, type BrandConfig } from "../config/branding.ts";
+import { formatTokenCount } from "../context/token-counter.ts";
 import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
-import { formatTokenCount } from "../cli/renderer.ts";
 import { padRightVisible, STYLE, truncateVisible, visibleWidth } from "./screen.ts";
 
 function fgRgb(r: number, g: number, b: number): string {

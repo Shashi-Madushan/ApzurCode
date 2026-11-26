@@ -3,11 +3,11 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-export function getForgeHome(): string {
+function getForgeHome(): string {
   return process.env.FORGE_HOME ? resolve(process.env.FORGE_HOME) : join(homedir(), ".forge");
 }
 
-export function getProjectHash(workspaceRoot: string): string {
+function getProjectHash(workspaceRoot: string): string {
   return createHash("sha256").update(resolve(workspaceRoot)).digest("hex").slice(0, 16);
 }
 

@@ -162,76 +162,74 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
                                               Cloudflare, Ollama, vLLM, etc.)
 ```
 
-### 4.2 Recommended Tech Stack
-- **Language & Runtime:** TypeScript 5.x (strict mode) targeting **Bun** (fastest startup, built-in test runner, native single-binary compilation) with full **Node.js 22+** compatibility.
-- **TUI Framework:** Ink (React for CLIs) + custom scroll viewport, OR lightweight zero-flicker ANSI renderer (Ink is fastest to build rich `/model` and `/tree` modals).
-- **CLI Argument Parsing:** `commander` or `citty`.
-- **Schema Validation:** `zod` (validates tool arguments, provider configs, and generates JSON Schemas for LLM `tools` payloads).
-- **HTTP / SSE Streaming:** Native `fetch` + custom zero-dependency SSE (`text/event-stream`) parser (gives total control over malformed free-provider streams, custom headers, `Retry-After` parsing, and `AbortSignal`).
-- **Diffing & Search:** `diff` (for unified diff generation in `edit_file` and TUI display) + `@vscode/ripgrep` (or system `rg` with pure-TS fallback).
+### 4.2 Implemented Tech Stack (Zero External Runtime Dependencies)
+- **Language & Runtime:** TypeScript 5.x (strict mode) running natively on **Bun** and **Node.js 22+** with **zero external npm runtime dependencies**.
+- **TUI Engine:** Custom zero-flicker alternate-screen ANSI TUI (`src/tui/`) using synchronized frame flushes (`\x1b[?2026h`), wrap-safe row positioning (`\x1b[?7l`), truecolor 24-bit pixel art (`▀`/`▄`), SGR mouse-wheel scrolling, CSI-u/ANSI key parsing, and floating overlay modals.
+- **Single-Source Branding:** `src/config/branding.ts` controls CLI name, version, welcome text, accent RGB color, and 10×10 pixel-art logo from one place.
+- **HTTP / SSE Streaming:** Native `fetch` + custom zero-dependency SSE (`text/event-stream`) parser with fragmented `tool_calls` delta reassembly, `<think>`/`reasoning_content` extraction, `Retry-After` parsing, and `AbortSignal` cancellation.
+- **Diffing & Search:** Built-in unified diff builder in `edit_file`, pure-TS `.gitignore`-aware recursive `glob`, and regex `grep`.
 
-### 4.3 Proposed Repository Structure
+### 4.3 Implemented Repository Structure
 
 ```text
 cli-agent/
 ├── package.json
 ├── tsconfig.json
+├── PRD_AND_SYSTEM_DESIGN.md
 ├── bin/
-│   └── forge.ts                      # CLI entrypoint (interactive vs headless)
+│   └── forge.ts                      # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
+│   ├── config/
+│   │   ├── branding.ts               # Single source of truth for name, version, and pixel logo
+│   │   ├── credentials.ts            # Secure API key resolution ($ENV or 0600 credentials.json)
+│   │   ├── paths.ts                  # ~/.forge/ and .forge/ path resolution
+│   │   └── settings.ts               # Merged global + project settings loader
 │   ├── core/
-│   │   ├── agent-loop.ts             # Turn state machine, steering queue, loop guard
-│   │   ├── events.ts                 # Typed EventBus (stream, tool, compact, error)
-│   │   ├── prompt-builder.ts         # Cache-stable system prefix + dynamic user context
+│   │   ├── agent-loop.ts             # Turn state machine, steering queue, loop guard, overflow recovery
+│   │   ├── events.ts                 # Typed EventBus (stream, tool, compact, failover, error)
+│   │   ├── headless.ts               # Non-interactive -p runner (text | json | stream-json)
+│   │   ├── prompt-builder.ts         # Cache-stable system prefix + dynamic per-turn <env> tag
 │   │   └── types.ts                  # Canonical Message, ToolCall, Usage, Session types
 │   ├── providers/
-│   │   ├── types.ts                  # LLMProvider, ProviderConfig, ModelSpec
+│   │   ├── types.ts                  # LLMProvider, ProviderConfig, ModelSpec, ProviderHttpError
 │   │   ├── openai-compat.ts          # Universal OpenAI-compatible SSE & tool-call client
-│   │   ├── sse-parser.ts             # Resilient SSE chunk & tool_calls delta assembler
-│   │   ├── presets.ts                # Built-in free-tier & local provider definitions
-│   │   ├── registry.ts               # Provider CRUD, /v1/models discovery, catalog merge
-│   │   ├── rate-limiter.ts           # Per-provider RPM/TPM/RPD tracker & cooldowns
-│   │   └── router.ts                 # Retry, backoff, and 429 fallback-chain orchestration
+│   │   ├── sse-parser.ts             # Resilient SSE chunk, tool_calls delta & <think> parser
+│   │   ├── presets.ts                # Built-in free-tier & local presets + model capability catalog
+│   │   ├── registry.ts               # Provider CRUD, /v1/models discovery, favorites, credential cleanup
+│   │   ├── rate-limiter.ts           # Sliding-window RPM/TPM tracker & cooldowns
+│   │   └── router.ts                 # Retry, Retry-After backoff, and 429 fallback-chain router
 │   ├── tools/
-│   │   ├── registry.ts               # Tool registration, Zod→JSON Schema, dispatch
-│   │   ├── permissions.ts            # Mode + glob allow/deny policy engine
-│   │   ├── checkpoints.ts            # Pre-edit snapshot store & /rewind restore
+│   │   ├── types.ts                  # ToolDefinition, ToolResult, ToolExecutionContext
+│   │   ├── registry.ts               # Tool registration, JSON schema export, permission dispatch
+│   │   ├── permissions.ts            # 4 modes (plan/manual/accept-edits/auto) + glob allow/deny
+│   │   ├── checkpoints.ts            # Content-addressed pre-edit snapshots & /rewind restore
 │   │   ├── read-file.ts
 │   │   ├── write-file.ts
 │   │   ├── edit-file.ts              # str_replace + whitespace fallback + unified diff
 │   │   ├── glob.ts
-│   │   ├── grep.ts                   # ripgrep wrapper + JS fallback
-│   │   ├── bash.ts                   # Persistent cwd shell, streaming, head+tail cap
+│   │   ├── grep.ts
+│   │   ├── bash.ts                   # Persistent cwd shell, streaming, 16KB head+tail cap
 │   │   └── memory-write.ts           # Writes durable facts to MEMORY.md
 │   ├── context/
-│   │   ├── token-counter.ts          # Provider usage reconciliation + local estimator
-│   │   ├── pruner.ts                 # Tier 1: read dedup, resolved error purge, cap
-│   │   ├── compactor.ts              # Tier 2: structured summary + Tier 3: git reconcile
+│   │   ├── token-counter.ts          # Token estimator, effective window & display formatting
+│   │   ├── pruner.ts                 # Tier 1: read dedup, resolved error purge, aged output cap
+│   │   ├── compactor.ts              # Tier 2: structured summary + Tier 3: git reconciliation
 │   │   └── compaction-prompt.ts      # Anchored structured template prompt
 │   ├── session/
-│   │   ├── store.ts                  # Append-only JSONL DAG persistence
-│   │   ├── tree.ts                   # Branching, fork, ancestor path reconstruction
-│   │   └── project-memory.ts         # AGENTS.md / CLAUDE.md / MEMORY.md loader
-│   ├── config/
-│   │   ├── paths.ts                  # ~/.forge/ and .forge/ path resolution
-│   │   ├── settings.ts               # Merged global + project settings loader
-│   │   └── credentials.ts            # Secure API key resolution ($ENV or 0600 file)
-│   ├── tui/
-│   │   ├── App.tsx                   # Main TUI shell & layout
-│   │   ├── MessageList.tsx           # Streaming markdown, thinking blocks, diff cards
-│   │   ├── StatusBar.tsx             # Provider/model badge, context bar, mode, tokens
-│   │   ├── InputBar.tsx              # Multiline input + slash command autocomplete
-│   │   ├── ModelSelectorModal.tsx    # Fuzzy /model picker with badges & favorites
-│   │   ├── ProviderWizardModal.tsx   # /provider add & test flow
-│   │   ├── PermissionModal.tsx       # Interactive Allow / Always Allow / Deny prompt
-│   │   └── TreeNavigatorModal.tsx    # /tree visual session branch switcher
-│   └── mcp/                          # Optional Phase 6 stdio MCP client
-│       └── client.ts
+│   │   ├── store.ts                  # Append-only JSONL DAG persistence & multi-session delete
+│   │   ├── tree.ts                   # Branching, fork, ancestor path reconstruction, /tree render
+│   │   └── project-memory.ts         # AGENTS.md / CLAUDE.md / MEMORY.md loader & /init
+│   └── tui/
+│       ├── app.ts                    # Full-screen TUI app, hotkeys, and overlay modal controllers
+│       ├── header.ts                 # 3-column top header (Logo | Name & PWD | Model, Mode, Ctx)
+│       ├── screen.ts                 # Synchronized alternate-screen buffer & wide-char width math
+│       ├── keyparser.ts              # ANSI/VT100, CSI-u, Shift+Tab, mouse-wheel & paste parser
+│       ├── suggestions.ts            # PWD-aware @file/@folder mentions & /command autocomplete
+│       └── modals.ts                 # Non-destructive centered overlay modal compositor
 └── tests/
-    ├── unit/
-    ├── integration/
-    └── evals/
-        └── compaction-probes.ts
+    └── unit/
+        ├── core.test.ts              # SSE, tools, checkpoints, pruner, session delete, 429 E2E
+        └── tui.test.ts               # Keyparser, screen/header fit, PWD @mentions & /commands
 ```
 
 ---
@@ -500,30 +498,30 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 
 ---
 
-### 5.8 Terminal UI Wireframe & Slash Commands
+### 5.8 Implemented Terminal UI (3-Column Header, PWD Mentions & Session Manager)
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ forge v0.1 │ groq / qwen/qwen3.8-27b [free] │ Mode: accept-edits │ Ctx: 34% │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ > Fix the retry backoff bug in src/providers/router.ts and run tests         │
-│                                                                              │
-│ ▸ [thinking] (collapsed · 142 tokens · press Ctrl+O to expand)               │
-│ ✓ read_file src/providers/router.ts (lines 1–120)                            │
-│ ✓ edit_file src/providers/router.ts (+8 / -3 lines)                          │
-│   @@ -42,5 +42,10 @@                                                         │
-│   - const delay = baseMs * 2 ** attempt;                                     │
-│   + const jitter = Math.random() * 250;                                      │
-│   + const delay = Math.min(maxMs, baseMs * 2 ** attempt + jitter);           │
-│ ✓ bash `bun test tests/unit/router.test.ts` (exit 0 · 0.4s)                  │
-│                                                                              │
-│ Added jitter and a max-delay cap to exponential backoff in router.ts.        │
-│ All 12 router unit tests pass.                                               │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ > _                                    /model  /provider  /compact  /tree    │
-│ Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+M: model picker │ Tokens: 4.2K    │
-└──────────────────────────────────────────────────────────────────────────────┘
+  ████████   Forge CLI 0.2.0              │  Model:   Gemini 2.5 Flash-Lite (gemini · Free)
+ ████████    ~/Projects/cli-agent (main)  │  Mode:    ● Accept Edits
+ ███         Session: sess_mwsk4no        │  Context: ━━━━━━━━── 173/1.0M (0%)
+ ███████     Ready:   3 providers         │  Compact: groq/qwen3.8-27b (auto @ 75%)
+ ███
+
+❯ Fix the retry backoff bug in @src/providers/router.ts and run tests
+
+▸ [thinking · 142 chars · press Ctrl+O to expand]
+✓ read_file src/providers/router.ts (0.01s)
+✓ edit_file src/providers/router.ts (0.02s)
+✓ bash bun test tests/unit/core.test.ts (0.21s)
+
+╭─ Prompt ─────────────────────────────────────────────────────────────────────╮
+│ ❯ _                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C: exit
 ```
+
+- **PWD-Aware `@file` / `@folder` Mentions:** Typing `@` anywhere fuzzy-searches files and folders in the live working directory (`cwd`) and attaches bounded contents directly to the submitted prompt.
+- **Session History Manager (`/sessions` or `/resume`):** Floating overlay supporting fuzzy filtering, `Space` multi-select (`[x]`), `a` select-all, `d`/`Delete` with `[y]` confirmation (removing `.jsonl` + checkpoints), and `Enter` to resume and replay chat history into the viewport.
 
 ---
 
@@ -570,17 +568,18 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 
 ---
 
-## 8. Phased Implementation Roadmap
+## 8. Implementation Status & Roadmap
 
-| Phase | Milestone | Key Deliverables | Exit Criteria |
+| Phase | Milestone | Status | Key Deliverables |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | **Project Scaffold** | `package.json`, `tsconfig.json`, CLI entrypoint, Zod config loader, `~/.forge/` paths, test runner | `forge --version` and `bun test` pass |
-| **Phase 1** | **OpenAI-Compat Engine & Core Loop** | `sse-parser.ts`, `openai-compat.ts`, `agent-loop.ts`, basic REPL streaming text & tool calls | Can chat and stream tool calls against Groq/Gemini/Ollama |
-| **Phase 2** | **Core Tool Suite & Safety** | `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `bash`, `permissions.ts`, `checkpoints.ts` (`/rewind`) | Agent can read, edit, run tests, and undo edits safely in a real repo |
-| **Phase 3** | **Session Tree & Memory** | Append-only JSONL `store.ts`, `tree.ts` (`/resume`, `/fork`, `/tree`), `AGENTS.md` + `MEMORY.md` + `memory_write` | Crash-safe resume, branch switching, and cross-session memory work |
-| **Phase 4** | **Automatic Context Compaction** | `token-counter.ts`, Tier 1 `pruner.ts`, Tier 2 `compactor.ts`, Tier 3 git reconciliation, `/compact`, thrashing guard | Long 50+ turn session compacts cleanly at 75% and passes 4 compaction probes |
-| **Phase 5** | **Provider Manager, Free-Tier Router & `/model`** | `presets.ts`, `registry.ts` (`/v1/models`), `rate-limiter.ts`, `router.ts` (`429` failover), `/provider add`, `/model` fuzzy picker | User can add any OpenAI-compatible provider, pick models, and survive `429`s via failover |
-| **Phase 6** | **Full TUI, Headless Mode & MCP** | Ink TUI (`App.tsx`, diff viewer, status bar, modals), `-p` / `--output-format stream-json`, optional `stdio` MCP client | Production-ready interactive TUI + scriptable headless CLI |
+| **Phase 0** | **Project Scaffold & Branding** | **Done** | `package.json`, `tsconfig.json`, `bin/forge.ts`, `src/config/{branding,paths,settings,credentials}.ts` |
+| **Phase 1** | **OpenAI-Compat Engine & Core Loop** | **Done** | `sse-parser.ts`, `openai-compat.ts`, `agent-loop.ts`, `prompt-builder.ts`, `headless.ts` |
+| **Phase 2** | **Core Tool Suite & Safety** | **Done** | `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `bash`, `memory_write`, `permissions.ts`, `checkpoints.ts` (`/rewind`) |
+| **Phase 3** | **Session Tree, History Manager & Memory** | **Done** | Append-only JSONL `store.ts` (with multi-delete), `tree.ts` (`/tree`, `/fork`, `/sessions`), `AGENTS.md` + `MEMORY.md` |
+| **Phase 4** | **Automatic 3-Tier Context Compaction** | **Done** | `token-counter.ts`, Tier 1 `pruner.ts`, Tier 2 `compactor.ts`, Tier 3 git reconciliation, `/compact`, thrashing guard |
+| **Phase 5** | **Provider Manager, Free-Tier Router & `/model`** | **Done** | `presets.ts`, `registry.ts` (`/v1/models`), `rate-limiter.ts`, `router.ts` (`429` failover), `/provider add`, `/model` fuzzy modal |
+| **Phase 6** | **Full-Screen TUI, PWD Mentions & Headless Mode** | **Done** | Zero-dependency ANSI TUI (`app.ts`, 3-column `header.ts`, `screen.ts`, `keyparser.ts`, PWD `@mentions`, `modals.ts`), `-p` / `stream-json` |
+| **Phase 7** | **Optional Extensions (Future)** | **Planned** | Local `stdio` MCP client bridge (`.forge/mcp.json`) and custom markdown slash commands (`.forge/commands/*.md`) |
 
 ---
 

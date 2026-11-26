@@ -17,7 +17,7 @@ export interface SlashCommandSpec {
   subcommands?: Array<{ name: string; description: string }>;
 }
 
-export const SLASH_COMMANDS: SlashCommandSpec[] = [
+const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/model", description: "Open fuzzy model selector (primary, compaction, favorites, refresh)" },
   {
     name: "/provider",
@@ -43,7 +43,8 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/context", description: "Show live token budget & context window breakdown" },
   { name: "/tree", description: "Browse & switch branches in the JSONL session tree" },
   { name: "/fork", description: "Fork the current session branch into a new session" },
-  { name: "/resume", description: "Resume a previous session for this directory" },
+  { name: "/sessions", description: "Manage session history: browse, resume, or multi-select & delete" },
+  { name: "/resume", description: "Open session manager to resume or delete saved sessions" },
   { name: "/rewind", description: "Restore pre-edit file snapshots from the last turn" },
   { name: "/memory", description: "Inspect loaded AGENTS.md and MEMORY.md" },
   { name: "/init", description: "Create a starter AGENTS.md in the current directory" },

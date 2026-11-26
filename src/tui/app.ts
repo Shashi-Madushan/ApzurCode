@@ -10,12 +10,12 @@ import { ProviderRegistry } from "../providers/registry.ts";
 import { ModelRouter } from "../providers/router.ts";
 import type { ModelSpec, ProviderConfig } from "../providers/types.ts";
 import { initStarterAgentsMd, loadProjectMemory } from "../session/project-memory.ts";
-import { SessionStore } from "../session/store.ts";
-import { renderSessionTree } from "../session/tree.ts";
+import { SessionStore, type SessionSummary } from "../session/store.ts";
+import { reconstructActiveMessages, renderSessionTree } from "../session/tree.ts";
 import { CheckpointManager } from "../tools/checkpoints.ts";
 import { PermissionEngine, type PermissionRequest } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
-import { formatTokenCount } from "../cli/renderer.ts";
+import { formatTokenCount } from "../context/token-counter.ts";
 import { renderTopHeader } from "./header.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { compositeOverlay, type OverlayBox } from "./modals.ts";
@@ -70,6 +70,14 @@ type ActiveModal =
       kind: "provider_add";
       step: number;
       fields: Array<{ key: string; label: string; placeholder: string; value: string; mask?: boolean }>;
+    }
+  | {
+      kind: "sessions";
+      sessions: SessionSummary[];
+      query: string;
+      selectedIdx: number;
+      markedIds: Set<string>;
+      confirmDelete: boolean;
     };
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -149,6 +157,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let spinnerIdx = 0;
   let gitBranch = getGitBranchSafe(opts.workspaceRoot);
   let lastCwdForBranch = opts.workspaceRoot;
+  let hasAgentsMd = Boolean(loadProjectMemory(opts.workspaceRoot).repoInstructionsPath);
 
   let renderScheduled = false;
   const scheduleRender = () => {
@@ -379,31 +388,46 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     scheduleRender();
   };
 
-  const openResumePicker = () => {
+  const formatRelativeAge = (ms: number): string => {
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return `${diffSec}s ago`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return `${Math.floor(diffHr / 24)}d ago`;
+  };
+
+  const replaySessionBlocks = (targetStore: SessionStore): ChatBlock[] => {
+    const restored = reconstructActiveMessages(targetStore);
+    const out: ChatBlock[] = [{ kind: "system", text: `Resumed session ${targetStore.sessionId} (${restored.length} active messages).` }];
+    for (const msg of restored) {
+      if (msg.role === "user") {
+        const clean = msg.content.replace(/^<env[^>]*\/>\n?/, "");
+        out.push({ kind: msg.metadata?.isCompactionSummary ? "compaction" : "user", text: clean });
+      } else if (msg.role === "assistant") {
+        out.push({ kind: "assistant", text: msg.content, thinking: msg.thinking });
+      } else if (msg.role === "tool") {
+        out.push({
+          kind: "tool",
+          title: msg.toolName ?? "tool",
+          text: msg.content,
+          ok: !msg.isError,
+        });
+      }
+    }
+    return out;
+  };
+
+  const openSessionsManager = () => {
     const sessions = SessionStore.listSessions(opts.workspaceRoot);
     activeModal = {
-      kind: "picker",
-      title: "Resume Session (/resume)",
-      subtitle: "Select a saved JSONL session for this directory",
-      footer: "Enter: Resume · Esc: Close",
+      kind: "sessions",
+      sessions,
       query: "",
       selectedIdx: 0,
-      items: sessions.map((s) => ({
-        label: `${s.sessionId} (${s.entryCount} entries)`,
-        detail: s.preview,
-        searchText: `${s.sessionId} ${s.preview}`,
-        value: s.sessionId,
-      })),
-      onAction: (val) => {
-        store = new SessionStore(opts.workspaceRoot, String(val));
-        checkpoints = new CheckpointManager(store.sessionId);
-        agent = new AgentLoop(
-          { config, events, registry, router, tools, permissions, store, checkpoints },
-          agent.getActiveModelRef()
-        );
-        blocks = [{ kind: "system", text: `Resumed session ${store.sessionId}.` }];
-        activeModal = null;
-      },
+      markedIds: new Set<string>(),
+      confirmDelete: false,
     };
     scheduleRender();
   };
@@ -435,8 +459,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       openTreePicker();
       return false;
     }
-    if (cmd === "/resume") {
-      openResumePicker();
+    if (cmd === "/resume" || cmd === "/sessions") {
+      openSessionsManager();
       return false;
     }
     if (cmd === "/mode") {
@@ -528,6 +552,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     }
     if (cmd === "/init") {
       const res = initStarterAgentsMd(opts.workspaceRoot);
+      hasAgentsMd = true;
       agent.reloadProjectMemory();
       blocks.push({ kind: "system", text: res.created ? `Created ${res.path}` : `${res.path} already exists.` });
       return false;
@@ -683,7 +708,6 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const mode = permissions.getMode();
     const cwdShort = shortenPath(agent.getCwd());
     const readyProvidersCount = registry.getProviders().filter((p) => p.enabled !== false && registry.isConfigured(p)).length;
-    const hasAgentsMd = Boolean(loadProjectMemory(opts.workspaceRoot).repoInstructionsPath);
 
     const headerLines = renderTopHeader({
       cols,
@@ -876,6 +900,52 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           footer: "Enter: Next / Save · Esc: Cancel",
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
+      } else if (activeModal.kind === "sessions") {
+        const q = activeModal.query.toLowerCase();
+        const filtered = activeModal.sessions.filter(
+          (s) => !q || s.sessionId.toLowerCase().includes(q) || s.preview.toLowerCase().includes(q)
+        );
+        if (activeModal.selectedIdx >= filtered.length) {
+          activeModal.selectedIdx = Math.max(0, filtered.length - 1);
+        }
+        const maxRows = Math.max(5, rows - 13);
+        const start = Math.max(0, activeModal.selectedIdx - Math.floor(maxRows / 2));
+        const slice = filtered.slice(start, start + maxRows);
+        const markedCount = activeModal.markedIds.size;
+
+        const bodyLines: string[] = [
+          `${STYLE.yellow}Filter:${STYLE.reset} ${activeModal.query}${STYLE.dim}▌${STYLE.reset}` +
+            (markedCount > 0 ? `   ${STYLE.cyan}${STYLE.bold}${markedCount} selected${STYLE.reset}` : ""),
+          "",
+          ...(slice.length === 0
+            ? [`${STYLE.dim}(no saved sessions found)${STYLE.reset}`]
+            : slice.map((s, i) => {
+                const isSel = start + i === activeModal.selectedIdx;
+                const isMarked = activeModal.markedIds.has(s.sessionId);
+                const isCur = s.sessionId === store.sessionId;
+                const check = isMarked ? `${STYLE.red}[x]${STYLE.reset}` : `${STYLE.dim}[ ]${STYLE.reset}`;
+                const curTag = isCur ? ` ${STYLE.green}(current)${STYLE.reset}` : "";
+                const meta = `${formatRelativeAge(s.updatedAt)} · ${s.entryCount} entries`;
+                const row = `${isSel ? "▸ " : "  "}${check} ${s.sessionId.slice(0, 14)}${curTag}  ${STYLE.dim}${meta} · ${s.preview}${STYLE.reset}`;
+                return isSel ? `${STYLE.bgSelect}${STYLE.bold}${row}${STYLE.reset}` : row;
+              })),
+        ];
+
+        if (activeModal.confirmDelete) {
+          const targetCount = markedCount > 0 ? markedCount : filtered[activeModal.selectedIdx] ? 1 : 0;
+          bodyLines.push("");
+          bodyLines.push(
+            `${STYLE.red}${STYLE.bold}Confirm delete ${targetCount} session${targetCount === 1 ? "" : "s"}? Press [y] to delete permanently, or any other key to cancel.${STYLE.reset}`
+          );
+        }
+
+        const box: OverlayBox = {
+          title: `Session History Manager (${activeModal.sessions.length} saved)`,
+          subtitle: "↑/↓ move · Space: toggle select · a: select all · d/Del: delete selected · Enter: resume",
+          lines: bodyLines,
+          footer: "Type to filter · Space: multi-select · d: delete · Enter: resume · Esc: close",
+        };
+        finalFrame = compositeOverlay(frame, cols, rows, box);
       }
     }
 
@@ -929,6 +999,94 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           const r = activeModal.resolve;
           activeModal = null;
           r("session");
+        }
+        scheduleRender();
+        return;
+      }
+
+      if (activeModal.kind === "sessions") {
+        const q = activeModal.query.toLowerCase();
+        const filtered = activeModal.sessions.filter(
+          (s) => !q || s.sessionId.toLowerCase().includes(q) || s.preview.toLowerCase().includes(q)
+        );
+
+        if (activeModal.confirmDelete) {
+          if (ev.type === "char" && ev.text.toLowerCase() === "y") {
+            const targets =
+              activeModal.markedIds.size > 0
+                ? Array.from(activeModal.markedIds)
+                : filtered[activeModal.selectedIdx]
+                  ? [filtered[activeModal.selectedIdx]!.sessionId]
+                  : [];
+            const res = SessionStore.deleteSessions(opts.workspaceRoot, targets);
+            for (const id of res.deleted) activeModal.markedIds.delete(id);
+            if (res.deleted.includes(store.sessionId)) {
+              store = new SessionStore(opts.workspaceRoot);
+              checkpoints = new CheckpointManager(store.sessionId);
+              agent = new AgentLoop(
+                { config, events, registry, router, tools, permissions, store, checkpoints },
+                agent.getActiveModelRef()
+              );
+              blocks = [{ kind: "system", text: `Active session deleted. Started fresh session ${store.sessionId}.` }];
+            } else if (res.deleted.length > 0) {
+              blocks.push({ kind: "system", text: `Deleted ${res.deleted.length} session(s) from history.` });
+            }
+            activeModal.sessions = SessionStore.listSessions(opts.workspaceRoot);
+            activeModal.confirmDelete = false;
+            activeModal.selectedIdx = Math.min(activeModal.selectedIdx, Math.max(0, activeModal.sessions.length - 1));
+          } else {
+            activeModal.confirmDelete = false;
+          }
+          scheduleRender();
+          return;
+        }
+
+        if (ev.type === "escape") {
+          activeModal = null;
+        } else if (ev.type === "up" || (ev.type === "wheel" && ev.direction === "up")) {
+          activeModal.selectedIdx = Math.max(0, activeModal.selectedIdx - 1);
+        } else if (ev.type === "down" || (ev.type === "wheel" && ev.direction === "down")) {
+          activeModal.selectedIdx = Math.min(Math.max(0, filtered.length - 1), activeModal.selectedIdx + 1);
+        } else if (ev.type === "char" && ev.text === " ") {
+          const cur = filtered[activeModal.selectedIdx];
+          if (cur) {
+            if (activeModal.markedIds.has(cur.sessionId)) activeModal.markedIds.delete(cur.sessionId);
+            else activeModal.markedIds.add(cur.sessionId);
+          }
+        } else if (ev.type === "char" && ev.text === "a" && activeModal.query.length === 0) {
+          const selectable = filtered.filter((s) => s.sessionId !== store.sessionId);
+          const allMarked = selectable.length > 0 && selectable.every((s) => activeModal.markedIds.has(s.sessionId));
+          if (allMarked) {
+            for (const s of selectable) activeModal.markedIds.delete(s.sessionId);
+          } else {
+            for (const s of selectable) activeModal.markedIds.add(s.sessionId);
+          }
+        } else if (
+          ev.type === "delete" ||
+          (ev.type === "char" && ev.text.toLowerCase() === "d" && activeModal.query.length === 0)
+        ) {
+          if (activeModal.markedIds.size > 0 || filtered[activeModal.selectedIdx]) {
+            activeModal.confirmDelete = true;
+          }
+        } else if (ev.type === "enter") {
+          const picked = filtered[activeModal.selectedIdx];
+          if (picked) {
+            store = new SessionStore(opts.workspaceRoot, picked.sessionId);
+            checkpoints = new CheckpointManager(store.sessionId);
+            agent = new AgentLoop(
+              { config, events, registry, router, tools, permissions, store, checkpoints },
+              agent.getActiveModelRef()
+            );
+            blocks = replaySessionBlocks(store);
+            scrollOffset = 0;
+            activeModal = null;
+          }
+        } else if (ev.type === "backspace") {
+          activeModal.query = activeModal.query.slice(0, -1);
+          activeModal.selectedIdx = 0;
+        } else if (ev.type === "char" || ev.type === "paste") {
+          activeModal.query += ev.text.replace(/\r?\n/g, "");
+          activeModal.selectedIdx = 0;
         }
         scheduleRender();
         return;

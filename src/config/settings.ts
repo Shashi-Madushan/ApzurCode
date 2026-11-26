@@ -1,7 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import type { AgentConfig, PermissionMode } from "../core/types.ts";
-import { ensureDir, getGlobalSettingsPath, getProjectSettingsPath } from "./paths.ts";
+import { getGlobalSettingsPath, getProjectSettingsPath } from "./paths.ts";
 
 export interface PartialSettings {
   permissionMode?: PermissionMode;
@@ -76,10 +75,4 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
   });
 
   return merge(merge(base, globalCfg), projectCfg);
-}
-
-export function saveProjectSettings(workspaceRoot: string, settings: PartialSettings): void {
-  const filePath = getProjectSettingsPath(workspaceRoot);
-  ensureDir(dirname(filePath));
-  writeFileSync(filePath, JSON.stringify(settings, null, 2) + "\n", "utf8");
 }
