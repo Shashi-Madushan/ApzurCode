@@ -33,9 +33,10 @@ export const bashTool: ToolDefinition = {
     const command = String(args.command ?? "").trim();
     if (!command) return { ok: false, output: "Error: command is required." };
 
+    const { bashDefaultTimeoutMs, bashMaxTimeoutMs } = ctx.config.limits.tools;
     const timeoutMs = Math.max(
       1000,
-      Math.min(600_000, Number(args.timeout_ms ?? ctx.config.bash.defaultTimeoutMs) || 120_000)
+      Math.min(bashMaxTimeoutMs, Number(args.timeout_ms ?? bashDefaultTimeoutMs) || bashDefaultTimeoutMs)
     );
     const runCwd = args.cwd
       ? isAbsolute(String(args.cwd))

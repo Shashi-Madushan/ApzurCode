@@ -1,3 +1,4 @@
+import { DEFAULT_LIMITS } from "../config/limits.ts";
 import type { ChatMessage } from "../core/types.ts";
 
 export interface PruneReport {
@@ -7,16 +8,11 @@ export interface PruneReport {
   cappedOutputs: number;
 }
 
-/**
- * Tier 1 — Zero-cost deterministic structural pruner.
- * Runs before LLM compaction to reclaim 15-30% context with zero information loss:
- * 1. Deduplicates identical read_file results (keeps only the most recent read).
- * 2. Collapses old tool error messages once a subsequent call to the same tool succeeded.
- * 3. Caps verbose tool outputs older than the recent window.
- */
 export function pruneMessagesDeterministically(
   messages: ChatMessage[],
-  recentProtectCount = 6
+  recentProtectCount = DEFAULT_LIMITS.compaction.prunerRecentProtectCount,
+  agedMaxChars = DEFAULT_LIMITS.compaction.prunerAgedOutputMaxChars,
+  agedKeepChars = DEFAULT_LIMITS.compaction.prunerAgedOutputKeepChars
 ): PruneReport {
   const cloned: ChatMessage[] = messages.map((m) => ({ ...m }));
   const cutoff = Math.max(0, cloned.length - recentProtectCount);
@@ -25,9 +21,9 @@ export function pruneMessagesDeterministically(
   let purgedErrors = 0;
   let cappedOutputs = 0;
 
-  // 1. Track latest read_file index per (path, offset, limit)
   const latestReadByKey = new Map<string, number>();
   const latestSuccessByTool = new Map<string, number>();
+  const defaultReadLimit = DEFAULT_LIMITS.tools.readFileDefaultLines;
 
   for (let i = 0; i < cloned.length; i++) {
     const msg = cloned[i]!;
@@ -35,7 +31,7 @@ export function pruneMessagesDeterministically(
     const args = (msg.metadata?.args ?? {}) as Record<string, unknown>;
 
     if (msg.toolName === "read_file" && !msg.isError && args.path) {
-      const key = `${String(args.path)}::${String(args.offset ?? 1)}::${String(args.limit ?? 250)}`;
+      const key = `${String(args.path)}::${String(args.offset ?? 1)}::${String(args.limit ?? defaultReadLimit)}`;
       latestReadByKey.set(key, i);
     }
     if (msg.toolName && !msg.isError) {
@@ -48,9 +44,8 @@ export function pruneMessagesDeterministically(
     if (msg.role !== "tool") continue;
     const args = (msg.metadata?.args ?? {}) as Record<string, unknown>;
 
-    // Deduplicate older identical read_file calls
     if (msg.toolName === "read_file" && !msg.isError && args.path) {
-      const key = `${String(args.path)}::${String(args.offset ?? 1)}::${String(args.limit ?? 250)}`;
+      const key = `${String(args.path)}::${String(args.offset ?? 1)}::${String(args.limit ?? defaultReadLimit)}`;
       const latestIdx = latestReadByKey.get(key);
       if (latestIdx !== undefined && latestIdx > i) {
         msg.content = `[deduplicated: superseded by later read_file of ${String(args.path)}]`;
@@ -59,7 +54,6 @@ export function pruneMessagesDeterministically(
       }
     }
 
-    // Purge resolved tool errors
     if (msg.isError && msg.toolName) {
       const latestOk = latestSuccessByTool.get(msg.toolName);
       if (latestOk !== undefined && latestOk > i) {
@@ -70,10 +64,9 @@ export function pruneMessagesDeterministically(
       }
     }
 
-    // Cap aged verbose tool outputs (> 2000 chars)
-    if (msg.content.length > 2000) {
+    if (msg.content.length > agedMaxChars) {
       const entryId = String(msg.metadata?.entryId ?? "log");
-      msg.content = `${msg.content.slice(0, 400)}\n... [truncated ${msg.content.length - 400} chars; full output in session node ${entryId}]`;
+      msg.content = `${msg.content.slice(0, agedKeepChars)}\n... [truncated ${msg.content.length - agedKeepChars} chars; full output in session node ${entryId}]`;
       cappedOutputs++;
     }
   }

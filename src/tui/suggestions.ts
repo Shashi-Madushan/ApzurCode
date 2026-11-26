@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { createIgnoreMatcher } from "../config/ignore.ts";
+import { DEFAULT_LIMITS } from "../config/limits.ts";
 
 export interface SuggestionItem {
   kind: "command" | "subcommand" | "file" | "dir";
@@ -53,8 +55,6 @@ const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/exit", description: "Exit forge" },
 ];
 
-const IGNORED_NAMES = new Set([".git", "node_modules", ".forge", "dist", ".next", "coverage", ".DS_Store"]);
-
 export interface IndexedPath {
   relPath: string;
   isDir: boolean;
@@ -65,8 +65,8 @@ export class WorkspacePathIndex {
   private cachedCwd = "";
   private cachedAt = 0;
   private entries: IndexedPath[] = [];
-  private readonly ttlMs = 4000;
-  private readonly maxEntries = 1500;
+  private readonly ttlMs = DEFAULT_LIMITS.tui.pathIndexTtlMs;
+  private readonly maxEntries = DEFAULT_LIMITS.tui.pathIndexMaxEntries;
 
   getEntries(cwd: string, force = false): IndexedPath[] {
     const now = Date.now();
@@ -74,6 +74,7 @@ export class WorkspacePathIndex {
       return this.entries;
     }
 
+    const isIgnored = createIgnoreMatcher(cwd);
     const found: IndexedPath[] = [];
     const queue: string[] = [cwd];
 
@@ -87,9 +88,9 @@ export class WorkspacePathIndex {
       }
 
       for (const item of items) {
-        if (IGNORED_NAMES.has(item.name)) continue;
         const full = join(dir, item.name);
         const rel = relative(cwd, full).replace(/\\/g, "/");
+        if (isIgnored(rel, item.isDirectory())) continue;
         if (item.isDirectory()) {
           found.push({ relPath: `${rel}/`, isDir: true });
           queue.push(full);
@@ -146,7 +147,7 @@ function formatBytes(bytes?: number): string {
 
 /**
  * Computes PWD-aware suggestions for:
- * 1. `@file` / `@folder` mentions anywhere in the input at cursorPos
+ * 1. `@file` / `@folder` mentions anywhere in the input at cursorPos (filtered by .gitignore)
  * 2. `/` slash commands & subcommands at the start of the input
  */
 export function getSuggestionsForInput(
@@ -154,14 +155,14 @@ export function getSuggestionsForInput(
   cursorPos: number,
   cwd: string,
   index: WorkspacePathIndex,
-  limit = 8
+  limit = DEFAULT_LIMITS.tui.maxSuggestions
 ): SuggestionItem[] {
   const beforeCursor = input.slice(0, cursorPos);
 
   // 1. Check for @mention token immediately before cursor
   const mentionMatch = beforeCursor.match(/(?:^|\s)(@([^\s]*))$/);
   if (mentionMatch) {
-    const fullToken = mentionMatch[1]!; // e.g. "@src/tui"
+    const fullToken = mentionMatch[1]!;
     const query = mentionMatch[2] ?? "";
     const replaceStart = cursorPos - fullToken.length;
     const entries = index.getEntries(cwd);
@@ -205,7 +206,6 @@ export function getSuggestionsForInput(
         }));
     }
 
-    // Subcommand completion (e.g. "/mode ac" or "/provider a")
     const baseCmd = SLASH_COMMANDS.find((c) => c.name === parts[0]);
     if (baseCmd?.subcommands && parts.length === 2) {
       const subQuery = parts[1] ?? "";
@@ -231,7 +231,7 @@ export function getSuggestionsForInput(
 
 /**
  * Expands `@path` mentions in a submitted user prompt by attaching bounded file contents
- * or directory listings from the active PWD so the model gets immediate context.
+ * or .gitignore-filtered directory listings from the active PWD.
  */
 export function expandFileMentions(
   prompt: string,
@@ -241,6 +241,7 @@ export function expandFileMentions(
   const attachedPaths: string[] = [];
   const blocks: string[] = [];
   const seen = new Set<string>();
+  const isIgnored = createIgnoreMatcher(cwd);
 
   let match: RegExpExecArray | null;
   while ((match = regex.exec(prompt)) !== null) {
@@ -253,16 +254,17 @@ export function expandFileMentions(
     try {
       const st = statSync(full);
       if (st.isDirectory()) {
-        const list = readdirSync(full)
-          .filter((n) => !IGNORED_NAMES.has(n))
-          .slice(0, 60);
+        const list = readdirSync(full, { withFileTypes: true })
+          .filter((e) => !isIgnored(join(rel, e.name), e.isDirectory()))
+          .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+          .slice(0, DEFAULT_LIMITS.tui.mentionMaxDirEntries);
         blocks.push(`<mentioned_directory path="${rel}">\n${list.join("\n")}\n</mentioned_directory>`);
         attachedPaths.push(rel);
       } else if (st.isFile()) {
         const buf = readFileSync(full);
-        if (buf.subarray(0, 1024).includes(0)) continue; // skip binary
+        if (buf.subarray(0, 1024).includes(0)) continue;
         const text = buf.toString("utf8");
-        const maxChars = 12_000;
+        const maxChars = DEFAULT_LIMITS.tui.mentionMaxFileChars;
         const clipped =
           text.length > maxChars
             ? `${text.slice(0, maxChars)}\n... [truncated ${text.length - maxChars} chars; use read_file for full file]`

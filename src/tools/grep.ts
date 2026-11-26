@@ -1,9 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { createIgnoreMatcher } from "../config/ignore.ts";
 import type { ToolDefinition } from "./types.ts";
-
-const IGNORED_DIRS = new Set([".git", "node_modules", ".forge", "dist", ".next", "coverage"]);
-const MAX_FILE_BYTES = 1_048_576; // 1MB
 
 export const grepTool: ToolDefinition = {
   name: "grep",
@@ -35,7 +33,8 @@ export const grepTool: ToolDefinition = {
         ? String(args.path)
         : resolve(ctx.cwd, String(args.path))
       : ctx.cwd;
-    const limit = Math.max(1, Math.min(300, Number(args.limit ?? 100) || 100));
+    const { grepDefaultLimit, grepMaxLimit, grepMaxFileBytes, grepMaxLineChars } = ctx.config.limits.tools;
+    const limit = Math.max(1, Math.min(grepMaxLimit, Number(args.limit ?? grepDefaultLimit) || grepDefaultLimit));
     const matches: string[] = [];
 
     const scanFile = (filePath: string) => {
@@ -46,7 +45,7 @@ export const grepTool: ToolDefinition = {
       } catch {
         return;
       }
-      if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return;
+      if (!stat.isFile() || stat.size > grepMaxFileBytes) return;
       const buf = readFileSync(filePath);
       if (buf.subarray(0, 1024).includes(0)) return; // Skip binary
 
@@ -55,12 +54,14 @@ export const grepTool: ToolDefinition = {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
         if (regex.test(line)) {
-          const clipped = line.length > 200 ? `${line.slice(0, 200)}...` : line;
+          const clipped = line.length > grepMaxLineChars ? `${line.slice(0, grepMaxLineChars)}...` : line;
           matches.push(`${rel}:${i + 1}:${clipped}`);
           if (matches.length >= limit) return;
         }
       }
     };
+
+    const isIgnored = createIgnoreMatcher(ctx.cwd);
 
     const walk = (dir: string) => {
       if (matches.length >= limit) return;
@@ -71,8 +72,9 @@ export const grepTool: ToolDefinition = {
         return;
       }
       for (const entry of entries) {
-        if (IGNORED_DIRS.has(entry.name)) continue;
         const full = join(dir, entry.name);
+        const rel = relative(ctx.cwd, full).replace(/\\/g, "/");
+        if (isIgnored(rel, entry.isDirectory())) continue;
         if (entry.isDirectory()) walk(full);
         else if (entry.isFile()) scanFile(full);
         if (matches.length >= limit) return;

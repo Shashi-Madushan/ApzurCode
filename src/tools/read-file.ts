@@ -2,8 +2,6 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type { ToolDefinition } from "./types.ts";
 
-const MAX_LINE_CHARS = 2000;
-
 function isLikelyBinary(buf: Buffer): boolean {
   const sampleLen = Math.min(buf.length, 4096);
   for (let i = 0; i < sampleLen; i++) {
@@ -47,8 +45,12 @@ export const readFileTool: ToolDefinition = {
 
     const text = buf.toString("utf8");
     const lines = text.split(/\r?\n/);
+    const { readFileDefaultLines, readFileMaxLines, readFileMaxLineChars } = ctx.config.limits.tools;
     const offset = Math.max(1, Number(args.offset ?? 1) || 1);
-    const limit = Math.max(1, Math.min(1000, Number(args.limit ?? 250) || 250));
+    const limit = Math.max(
+      1,
+      Math.min(readFileMaxLines, Number(args.limit ?? readFileDefaultLines) || readFileDefaultLines)
+    );
 
     const startIdx = offset - 1;
     const slice = lines.slice(startIdx, startIdx + limit);
@@ -57,7 +59,7 @@ export const readFileTool: ToolDefinition = {
     const formatted = slice.map((line, i) => {
       const lineNo = String(startIdx + i + 1).padStart(padWidth, " ");
       const clipped =
-        line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)} ... [truncated]` : line;
+        line.length > readFileMaxLineChars ? `${line.slice(0, readFileMaxLineChars)} ... [truncated]` : line;
       return `${lineNo} | ${clipped}`;
     });
 

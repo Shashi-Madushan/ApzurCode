@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { DEFAULT_LIMITS, type LimitsConfig } from "../config/limits.ts";
 import { getGlobalAgentsMdPath, getProjectMemoryPath } from "../config/paths.ts";
 
-const MAX_MEMORY_LINES = 200;
-const MAX_MEMORY_BYTES = 25 * 1024;
+const INSTRUCTION_FILENAMES = ["AGENTS.md", "AGENT.md", "agents.md", "agent.md", "CLAUDE.md"];
 
 function readCappedFile(filePath: string, maxLines: number, maxBytes: number): string | null {
   if (!existsSync(filePath)) return null;
@@ -16,6 +16,22 @@ function readCappedFile(filePath: string, maxLines: number, maxBytes: number): s
   return text.trim() || null;
 }
 
+function findRepoInstructionsFile(startDir: string): string | null {
+  let cur = resolve(startDir);
+  for (let depth = 0; depth < 8; depth++) {
+    for (const filename of INSTRUCTION_FILENAMES) {
+      const candidate = join(cur, filename);
+      if (existsSync(candidate)) return candidate;
+    }
+    // Stop walking up once we pass the git root
+    if (existsSync(join(cur, ".git"))) break;
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+
 export interface LoadedProjectContext {
   globalInstructions: string | null;
   repoInstructions: string | null;
@@ -24,24 +40,31 @@ export interface LoadedProjectContext {
   autoMemoryPath: string;
 }
 
-export function loadProjectMemory(workspaceRoot: string): LoadedProjectContext {
-  const globalInstructions = readCappedFile(getGlobalAgentsMdPath(), 300, 32 * 1024);
+export function loadProjectMemory(
+  workspaceRoot: string,
+  memoryLimits: LimitsConfig["memory"] = DEFAULT_LIMITS.memory
+): LoadedProjectContext {
+  const globalInstructions = readCappedFile(
+    getGlobalAgentsMdPath(),
+    memoryLimits.maxGlobalInstructionsLines,
+    memoryLimits.maxGlobalInstructionsBytes
+  );
 
-  const agentsPath = join(workspaceRoot, "AGENTS.md");
-  const claudePath = join(workspaceRoot, "CLAUDE.md");
-  let repoInstructions: string | null = null;
-  let repoInstructionsPath: string | null = null;
-
-  if (existsSync(agentsPath)) {
-    repoInstructions = readCappedFile(agentsPath, 400, 48 * 1024);
-    repoInstructionsPath = agentsPath;
-  } else if (existsSync(claudePath)) {
-    repoInstructions = readCappedFile(claudePath, 400, 48 * 1024);
-    repoInstructionsPath = claudePath;
-  }
+  const repoInstructionsPath = findRepoInstructionsFile(workspaceRoot);
+  const repoInstructions = repoInstructionsPath
+    ? readCappedFile(
+        repoInstructionsPath,
+        memoryLimits.maxRepoInstructionsLines,
+        memoryLimits.maxRepoInstructionsBytes
+      )
+    : null;
 
   const autoMemoryPath = getProjectMemoryPath(workspaceRoot);
-  const autoMemory = readCappedFile(autoMemoryPath, MAX_MEMORY_LINES, MAX_MEMORY_BYTES);
+  const autoMemory = readCappedFile(
+    autoMemoryPath,
+    memoryLimits.maxMemoryLines,
+    memoryLimits.maxMemoryBytes
+  );
 
   return {
     globalInstructions,

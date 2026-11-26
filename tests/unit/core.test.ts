@@ -166,6 +166,46 @@ describe("Tier 1 Pruner & Session Tree", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("loads agent.md / AGENTS.md and MEMORY.md into the agent system prompt", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "forge-mem-"));
+    process.env.FORGE_HOME = join(tmp, ".forge-home");
+    try {
+      writeFileSync(join(tmp, "agent.md"), "Always use strict TypeScript.\n", "utf8");
+      const config = createDefaultConfig(tmp);
+      const events = new EventBus();
+      const registry = new ProviderRegistry();
+      const router = new ModelRouter(registry, events);
+      const tools = new ToolRegistry();
+      const store = new SessionStore(tmp);
+      const checkpoints = new CheckpointManager(store.sessionId);
+      const permissions = new PermissionEngine(config);
+
+      // Write durable memory via memory_write tool
+      const memRes = await tools.execute(
+        "memory_write",
+        JSON.stringify({ section: "Architecture", content: "- Zero-dependency ANSI TUI" }),
+        {
+          workspaceRoot: tmp,
+          cwd: tmp,
+          setCwd: () => {},
+          config,
+          checkpoints,
+          sessionNodeId: "n1",
+          signal: new AbortController().signal,
+        },
+        permissions
+      );
+      expect(memRes.ok).toBe(true);
+
+      const loop = new AgentLoop({ config, events, registry, router, tools, permissions, store, checkpoints });
+      const sys = loop.getSystemPrompt();
+      expect(sys).toContain("Always use strict TypeScript.");
+      expect(sys).toContain("Zero-dependency ANSI TUI");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("End-to-End AgentLoop + 429 Failover Integration", () => {

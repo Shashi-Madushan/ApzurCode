@@ -226,7 +226,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       case "tool_output_delta": {
         const toolBlock = [...blocks].reverse().find((b) => b.kind === "tool" && b.toolCallId === ev.toolCallId);
         if (toolBlock) {
-          toolBlock.text = (toolBlock.text + ev.chunk).slice(-4000);
+          toolBlock.text = (toolBlock.text + ev.chunk).slice(-config.limits.tui.toolStreamBufferChars);
         }
         break;
       }
@@ -281,7 +281,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   });
 
   const refreshSuggestions = () => {
-    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, 8);
+    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, config.limits.tui.maxSuggestions);
     if (suggestionIdx >= suggestions.length) suggestionIdx = Math.max(0, suggestions.length - 1);
   };
 

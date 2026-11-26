@@ -106,6 +106,20 @@ describe("PWD-Aware Suggestions & @Mentions", () => {
       expect(expanded.attachedPaths).toEqual(["src/providers/router.ts"]);
       expect(expanded.expandedPrompt).toContain("<mentioned_file path=\"src/providers/router.ts\">");
       expect(expanded.expandedPrompt).toContain("export const retry = 3;");
+
+      // 5. .gitignore filtering (including directory ignore & negation)
+      writeFileSync(join(tmp, ".gitignore"), "build/\n*.log\n!keep.log\n", "utf8");
+      mkdirSync(join(tmp, "build"), { recursive: true });
+      writeFileSync(join(tmp, "build", "out.js"), "console.log(1);", "utf8");
+      writeFileSync(join(tmp, "debug.log"), "secret", "utf8");
+      writeFileSync(join(tmp, "keep.log"), "important", "utf8");
+
+      const freshIndex = new WorkspacePathIndex();
+      const allEntries = freshIndex.getEntries(tmp, true).map((e) => e.relPath);
+      expect(allEntries).not.toContain("build/");
+      expect(allEntries).not.toContain("build/out.js");
+      expect(allEntries).not.toContain("debug.log");
+      expect(allEntries).toContain("keep.log");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

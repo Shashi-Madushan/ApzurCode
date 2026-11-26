@@ -1,8 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { createIgnoreMatcher } from "../config/ignore.ts";
 import type { ToolDefinition } from "./types.ts";
-
-const IGNORED_DIRS = new Set([".git", "node_modules", ".forge", "dist", ".next", "coverage"]);
 
 function globToRegex(pattern: string): RegExp {
   let regex = "^";
@@ -54,8 +53,10 @@ export const globTool: ToolDefinition = {
         ? String(args.cwd)
         : resolve(ctx.cwd, String(args.cwd))
       : ctx.cwd;
-    const limit = Math.max(1, Math.min(500, Number(args.limit ?? 100) || 100));
+    const { globDefaultLimit, globMaxLimit } = ctx.config.limits.tools;
+    const limit = Math.max(1, Math.min(globMaxLimit, Number(args.limit ?? globDefaultLimit) || globDefaultLimit));
     const re = globToRegex(pattern);
+    const isIgnored = createIgnoreMatcher(searchRoot);
 
     const results: Array<{ rel: string; mtimeMs: number }> = [];
 
@@ -67,12 +68,12 @@ export const globTool: ToolDefinition = {
         return;
       }
       for (const entry of entries) {
-        if (IGNORED_DIRS.has(entry.name)) continue;
         const full = join(dir, entry.name);
+        const rel = relative(searchRoot, full).replace(/\\/g, "/");
+        if (isIgnored(rel, entry.isDirectory())) continue;
         if (entry.isDirectory()) {
           walk(full);
         } else if (entry.isFile()) {
-          const rel = relative(searchRoot, full).replace(/\\/g, "/");
           if (re.test(rel)) {
             let mtimeMs = 0;
             try {

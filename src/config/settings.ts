@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { AgentConfig, PermissionMode } from "../core/types.ts";
+import { DEFAULT_LIMITS, mergeLimits, type PartialLimitsConfig } from "./limits.ts";
 import { getGlobalSettingsPath, getProjectSettingsPath } from "./paths.ts";
 
 export interface PartialSettings {
   permissionMode?: PermissionMode;
   maxStepsPerTurn?: number;
+  limits?: PartialLimitsConfig;
   compaction?: Partial<AgentConfig["compaction"]>;
   permissions?: {
     allow?: string[];
@@ -14,16 +16,18 @@ export interface PartialSettings {
 }
 
 export function createDefaultConfig(workspaceRoot: string): AgentConfig {
+  const limits = mergeLimits(DEFAULT_LIMITS);
   return {
     workspaceRoot,
     permissionMode: "accept-edits",
-    maxStepsPerTurn: 25,
+    maxStepsPerTurn: limits.agent.maxStepsPerTurn,
+    limits,
     compaction: {
-      autoCompact: true,
-      pruneThresholdRatio: 0.6,
-      compactThresholdRatio: 0.75,
-      preserveRecentRatio: 0.15,
-      maxConsecutiveCompactions: 2,
+      autoCompact: limits.compaction.autoCompact,
+      pruneThresholdRatio: limits.compaction.pruneThresholdRatio,
+      compactThresholdRatio: limits.compaction.compactThresholdRatio,
+      preserveRecentRatio: limits.compaction.preserveRecentRatio,
+      maxConsecutiveCompactions: limits.compaction.maxConsecutiveCompactions,
     },
     permissions: {
       allow: [
@@ -38,8 +42,8 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       deny: [],
     },
     bash: {
-      defaultTimeoutMs: 120_000,
-      maxOutputBytes: 16_384,
+      defaultTimeoutMs: limits.tools.bashDefaultTimeoutMs,
+      maxOutputBytes: limits.tools.bashMaxOutputBytes,
     },
   };
 }
@@ -58,21 +62,39 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
   const globalCfg = readJsonSafe(getGlobalSettingsPath());
   const projectCfg = readJsonSafe(getProjectSettingsPath(workspaceRoot));
 
-  const merge = (target: AgentConfig, src: PartialSettings): AgentConfig => ({
-    ...target,
-    permissionMode: src.permissionMode ?? target.permissionMode,
-    maxStepsPerTurn: src.maxStepsPerTurn ?? target.maxStepsPerTurn,
-    compaction: { ...target.compaction, ...(src.compaction ?? {}) },
-    permissions: {
-      allow: src.permissions?.allow
-        ? Array.from(new Set([...target.permissions.allow, ...src.permissions.allow]))
-        : target.permissions.allow,
-      deny: src.permissions?.deny
-        ? Array.from(new Set([...target.permissions.deny, ...src.permissions.deny]))
-        : target.permissions.deny,
-    },
-    bash: { ...target.bash, ...(src.bash ?? {}) },
-  });
+  const merge = (target: AgentConfig, src: PartialSettings): AgentConfig => {
+    const mergedLimits = mergeLimits(target.limits, src.limits);
+    if (src.maxStepsPerTurn !== undefined) mergedLimits.agent.maxStepsPerTurn = src.maxStepsPerTurn;
+    if (src.compaction) Object.assign(mergedLimits.compaction, src.compaction);
+    if (src.bash?.defaultTimeoutMs !== undefined) mergedLimits.tools.bashDefaultTimeoutMs = src.bash.defaultTimeoutMs;
+    if (src.bash?.maxOutputBytes !== undefined) mergedLimits.tools.bashMaxOutputBytes = src.bash.maxOutputBytes;
+
+    return {
+      ...target,
+      permissionMode: src.permissionMode ?? target.permissionMode,
+      maxStepsPerTurn: mergedLimits.agent.maxStepsPerTurn,
+      limits: mergedLimits,
+      compaction: {
+        autoCompact: mergedLimits.compaction.autoCompact,
+        pruneThresholdRatio: mergedLimits.compaction.pruneThresholdRatio,
+        compactThresholdRatio: mergedLimits.compaction.compactThresholdRatio,
+        preserveRecentRatio: mergedLimits.compaction.preserveRecentRatio,
+        maxConsecutiveCompactions: mergedLimits.compaction.maxConsecutiveCompactions,
+      },
+      permissions: {
+        allow: src.permissions?.allow
+          ? Array.from(new Set([...target.permissions.allow, ...src.permissions.allow]))
+          : target.permissions.allow,
+        deny: src.permissions?.deny
+          ? Array.from(new Set([...target.permissions.deny, ...src.permissions.deny]))
+          : target.permissions.deny,
+      },
+      bash: {
+        defaultTimeoutMs: mergedLimits.tools.bashDefaultTimeoutMs,
+        maxOutputBytes: mergedLimits.tools.bashMaxOutputBytes,
+      },
+    };
+  };
 
   return merge(merge(base, globalCfg), projectCfg);
 }

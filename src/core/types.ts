@@ -1,3 +1,5 @@
+import type { LimitsConfig } from "../config/limits.ts";
+
 export type Role = "system" | "user" | "assistant" | "tool";
 
 export interface ToolCall {
@@ -60,6 +62,7 @@ export interface AgentConfig {
   workspaceRoot: string;
   permissionMode: PermissionMode;
   maxStepsPerTurn: number;
+  limits: LimitsConfig;
   compaction: {
     autoCompact: boolean;
     pruneThresholdRatio: number;

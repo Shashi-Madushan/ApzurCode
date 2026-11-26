@@ -104,12 +104,12 @@ export class ContextCompactor {
     const preTokens = estimateConversationTokens(systemPrompt, messages);
     const preserveBudget = Math.floor(effectiveWindow * config.compaction.preserveRecentRatio);
 
-    // Preserve at least the last 4 messages (without splitting an assistant tool_call from its tool results)
-    let splitIdx = Math.max(0, messages.length - 4);
+    const minPreserve = config.limits.compaction.preserveRecentMinMessages;
+    let splitIdx = Math.max(0, messages.length - minPreserve);
     let recentTokens = 0;
     for (let i = messages.length - 1; i >= 0; i--) {
       const t = estimateMessageTokens(messages[i]!);
-      if (recentTokens + t > preserveBudget && messages.length - i >= 4) {
+      if (recentTokens + t > preserveBudget && messages.length - i >= minPreserve) {
         splitIdx = i + 1;
         break;
       }
@@ -142,7 +142,7 @@ export class ContextCompactor {
           { role: "user", content: buildCompactionUserPrompt(transcript, focus) },
         ],
         temperature: 0.1,
-        maxTokens: 3000,
+        maxTokens: config.limits.compaction.summaryMaxTokens,
       },
       signal,
       true

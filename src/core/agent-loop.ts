@@ -41,7 +41,7 @@ export class AgentLoop {
     this.compactor = new ContextCompactor(deps.router, deps.events);
     this.cwd = deps.config.workspaceRoot;
     this.activeModelRef = initialModelRef ?? deps.registry.getPrimaryRef();
-    const projectCtx = loadProjectMemory(deps.config.workspaceRoot);
+    const projectCtx = loadProjectMemory(deps.config.workspaceRoot, deps.config.limits.memory);
     this.systemPrompt = buildStableSystemPrompt(projectCtx);
   }
 
@@ -63,7 +63,7 @@ export class AgentLoop {
   }
 
   reloadProjectMemory(): void {
-    const projectCtx = loadProjectMemory(this.deps.config.workspaceRoot);
+    const projectCtx = loadProjectMemory(this.deps.config.workspaceRoot, this.deps.config.limits.memory);
     this.systemPrompt = buildStableSystemPrompt(projectCtx);
   }
 
@@ -155,7 +155,13 @@ export class AgentLoop {
         let estimatedTokens = estimateConversationTokens(this.systemPrompt, activeMessages);
 
         if (estimatedTokens >= effectiveWindow * this.deps.config.compaction.pruneThresholdRatio) {
-          const pruned = pruneMessagesDeterministically(activeMessages);
+          const cLim = this.deps.config.limits.compaction;
+          const pruned = pruneMessagesDeterministically(
+            activeMessages,
+            cLim.prunerRecentProtectCount,
+            cLim.prunerAgedOutputMaxChars,
+            cLim.prunerAgedOutputKeepChars
+          );
           activeMessages = pruned.messages;
           estimatedTokens = estimateConversationTokens(this.systemPrompt, activeMessages);
         }
@@ -182,6 +188,7 @@ export class AgentLoop {
             break;
           }
           if (compactRes.compacted) {
+            this.reloadProjectMemory();
             activeMessages = reconstructActiveMessages(this.deps.store);
           }
         }
@@ -311,10 +318,10 @@ export class AgentLoop {
           await Promise.all(toolCalls.map((tc) => runOneTool(tc)));
         }
 
-        if (identicalErrorStreak >= 3) {
+        if (identicalErrorStreak >= this.deps.config.limits.agent.identicalErrorGuardThreshold) {
           this.deps.store.append("user_message", {
             content:
-              "[System Guard] You repeated the same failing tool call 3 times. Change your approach, inspect the error carefully, or ask the user for guidance.",
+              `[System Guard] You repeated the same failing tool call ${this.deps.config.limits.agent.identicalErrorGuardThreshold} times. Change your approach, inspect the error carefully, or ask the user for guidance.`,
           });
           identicalErrorStreak = 0;
         }
@@ -355,7 +362,7 @@ export class AgentLoop {
         {
           messages,
           tools: modelSpec.supportsTools ? this.deps.tools.listSchemas() : undefined,
-          maxTokens: Math.min(modelSpec.maxOutputTokens, 8192),
+          maxTokens: Math.min(modelSpec.maxOutputTokens, this.deps.config.limits.agent.maxOutputTokensPerTurn),
         },
         signal,
         true

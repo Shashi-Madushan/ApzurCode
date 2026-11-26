@@ -1,12 +1,9 @@
+import { DEFAULT_LIMITS } from "../config/limits.ts";
 import type { ChatMessage } from "../core/types.ts";
 
-/**
- * Lightweight, zero-dependency token estimator (~3.8 chars/token for code & English).
- * Reconciled against exact provider-reported prompt_tokens whenever available.
- */
 function estimateTextTokens(text: string): number {
   if (!text) return 0;
-  return Math.ceil(text.length / 3.8);
+  return Math.ceil(text.length / DEFAULT_LIMITS.compaction.charsPerTokenEstimate);
 }
 
 export function estimateMessageTokens(msg: ChatMessage): number {
@@ -16,7 +13,7 @@ export function estimateMessageTokens(msg: ChatMessage): number {
       chars += tc.name.length + tc.arguments.length + 24;
     }
   }
-  return Math.ceil(chars / 3.8);
+  return Math.ceil(chars / DEFAULT_LIMITS.compaction.charsPerTokenEstimate);
 }
 
 export function estimateConversationTokens(systemPrompt: string, messages: ChatMessage[]): number {
@@ -28,7 +25,11 @@ export function estimateConversationTokens(systemPrompt: string, messages: ChatM
 }
 
 export function computeEffectiveWindow(contextWindow: number, maxOutputTokens: number): number {
-  const reservedOutput = Math.min(maxOutputTokens, 16_384, Math.floor(contextWindow * 0.25));
+  const reservedOutput = Math.min(
+    maxOutputTokens,
+    DEFAULT_LIMITS.compaction.reservedOutputTokensCap,
+    Math.floor(contextWindow * 0.25)
+  );
   return Math.max(4096, contextWindow - reservedOutput);
 }
 

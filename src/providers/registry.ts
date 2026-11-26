@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { deleteCredential, hasApiKey, saveCredential } from "../config/credentials.ts";
+import { DEFAULT_LIMITS } from "../config/limits.ts";
 import { ensureDir, getProvidersConfigPath } from "../config/paths.ts";
 import type { ProviderModelRef } from "../core/types.ts";
 import { OpenAICompatibleProvider } from "./openai-compat.ts";
@@ -202,7 +203,7 @@ export class ProviderRegistry {
         try {
           const client = new OpenAICompatibleProvider(provider);
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 8000);
+          const timer = setTimeout(() => controller.abort(), DEFAULT_LIMITS.router.modelDiscoveryTimeoutMs);
           try {
             const models = await client.listModels(controller.signal);
             if (!this.data.cachedModels) this.data.cachedModels = {};

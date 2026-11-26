@@ -1,3 +1,4 @@
+import { DEFAULT_LIMITS } from "../config/limits.ts";
 import type { EventBus } from "../core/events.ts";
 import type { ProviderModelRef } from "../core/types.ts";
 import { RateLimiter } from "./rate-limiter.ts";
@@ -66,7 +67,7 @@ export class ModelRouter {
 
       const limitStatus = this.rateLimiter.isRateLimited(ref.providerId, cfg.rateLimits);
       if (limitStatus.limited) {
-        if (limitStatus.waitMs <= 3000) {
+        if (limitStatus.waitMs <= DEFAULT_LIMITS.router.localRateLimitInlineWaitMs) {
           await sleep(limitStatus.waitMs, signal);
         } else if (i < candidates.length - 1) {
           const next = candidates[i + 1]!;
@@ -82,7 +83,7 @@ export class ModelRouter {
 
       const client = this.registry.createClient(ref.providerId);
       let attempt = 0;
-      const maxAttempts = 2;
+      const maxAttempts = DEFAULT_LIMITS.router.maxRetryAttempts;
 
       while (attempt < maxAttempts) {
         attempt++;
@@ -107,8 +108,9 @@ export class ModelRouter {
               throw err; // Let agent loop trigger emergency compaction
             }
             if (err.status === 429 || err.status === 503) {
-              const waitMs = err.retryAfterMs ?? Math.min(5000, 1000 * 2 ** attempt + Math.random() * 250);
-              if (waitMs <= 5000 && attempt < maxAttempts) {
+              const maxInline = DEFAULT_LIMITS.router.maxInlineRetryWaitMs;
+              const waitMs = err.retryAfterMs ?? Math.min(maxInline, 1000 * 2 ** attempt + Math.random() * 250);
+              if (waitMs <= maxInline && attempt < maxAttempts) {
                 this.events.emit({
                   type: "warning",
                   message: `${ref.providerId} returned HTTP ${err.status}; retrying in ${(waitMs / 1000).toFixed(1)}s...`,
@@ -116,7 +118,7 @@ export class ModelRouter {
                 await sleep(waitMs, signal);
                 continue;
               }
-              this.rateLimiter.markCooldown(ref.providerId, Math.max(waitMs, 15_000));
+              this.rateLimiter.markCooldown(ref.providerId, Math.max(waitMs, DEFAULT_LIMITS.router.defaultCooldownMs));
               if (i < candidates.length - 1) {
                 const next = candidates[i + 1]!;
                 this.events.emit({
