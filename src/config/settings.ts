@@ -24,7 +24,6 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
   return {
     workspaceRoot,
     permissionMode: "accept-edits",
-    maxStepsPerTurn: limits.agent.maxStepsPerTurn,
     limits,
     compaction: {
       autoCompact: limits.compaction.autoCompact,
@@ -81,7 +80,6 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
     return {
       ...target,
       permissionMode: src.permissionMode ?? target.permissionMode,
-      maxStepsPerTurn: mergedLimits.agent.maxStepsPerTurn,
       limits: mergedLimits,
       compaction: {
         autoCompact: mergedLimits.compaction.autoCompact,

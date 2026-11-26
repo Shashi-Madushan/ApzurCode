@@ -281,7 +281,7 @@ describe("settings trust and sessions", () => {
       expect(config.hooks.preToolUse).toEqual([]);
       expect(config.mcpServers).toEqual({});
       expect(config.allowedDirs).toEqual([]);
-      expect(config.maxStepsPerTurn).toBe(7);
+      expect(config.limits.agent.maxStepsPerTurn).toBe(7);
       expect(config.ignoredProjectSettings.sort()).toEqual(["allowedDirs", "hooks", "mcpServers", "permissionMode", "permissions.allow"]);
 
       mkdirSync(join(root, ".forge-home"), { recursive: true });

@@ -62,7 +62,6 @@ export interface SessionEntry<T = unknown> {
 export interface AgentConfig {
   workspaceRoot: string;
   permissionMode: PermissionMode;
-  maxStepsPerTurn: number;
   limits: LimitsConfig;
   compaction: {
     autoCompact: boolean;

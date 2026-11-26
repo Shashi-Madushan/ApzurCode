@@ -95,4 +95,8 @@ You are a strict code reviewer...
 | Resume/scale | Checkpoint ledger restored on resume; session previews use a bounded read; optional `sessionRetentionDays`; git branch lookup cached; `runTurn` guards re-entrancy |
 | Agent god class | Context handling moved to `ContextManager`, streaming to `model-stream.ts` |
 
-Still open: project memory is keyed by a hash of the workspace path (moving the repo or using a worktree starts empty), `src/tui/app.ts` is still a large untested closure, and `maxStepsPerTurn` exists both top-level and in `limits.agent`.
+## 6. Follow-up fixes
+
+- **Project memory identity:** memory is now keyed by the git remote (normalized, so ssh and https URLs match), falling back to the shared git common dir (worktrees) and then the path. Worktrees, moved repos and other clones of the same remote share one `MEMORY.md`. Existing path-keyed memory is copied to the new key on first use; the old file is left untouched. Sessions stay keyed by working directory on purpose.
+- **Config:** `maxStepsPerTurn` now lives only in `limits.agent` (the `maxStepsPerTurn` settings-file key and `--max-steps` still work).
+- **TUI:** `src/tui/app.ts` went from 1537 to about 960 lines. Extracted and unit-tested: `chat-model.ts` (event reducer, session replay), `chat-render.ts`, `modal-views.ts`, `suggestion-popup.ts`, `slash-commands.ts` (host interface, fakeable), `format.ts`. What remains in `app.ts` is wiring plus raw key handling and modal key handlers, which are not covered by tests.

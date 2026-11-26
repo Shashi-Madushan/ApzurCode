@@ -27,7 +27,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   const config = loadAgentConfig(params.workspaceRoot);
   config.permissionMode = params.permissionModeOverride ?? "accept-edits";
   if (params.allowRules) config.permissions.allow.push(...params.allowRules);
-  if (params.maxSteps) config.maxStepsPerTurn = params.maxSteps;
+  if (params.maxSteps) config.limits.agent.maxStepsPerTurn = params.maxSteps;
 
   if (config.ignoredProjectSettings.length > 0) {
     process.stderr.write(`Warning: ignored project-level settings: ${config.ignoredProjectSettings.join(", ")}\n`);

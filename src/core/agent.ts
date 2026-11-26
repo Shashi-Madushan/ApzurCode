@@ -194,7 +194,10 @@ export class Agent {
         tools,
         config: {
           ...this.deps.config,
-          maxStepsPerTurn: overrides.maxSteps ?? profile.maxSteps ?? limits.subAgentMaxSteps,
+          limits: {
+            ...this.deps.config.limits,
+            agent: { ...limits, maxStepsPerTurn: overrides.maxSteps ?? profile.maxSteps ?? limits.subAgentMaxSteps },
+          },
         },
         store: new SessionStore(this.deps.config.workspaceRoot, undefined, { persist: false }),
       },
@@ -349,7 +352,7 @@ export class Agent {
     const envTag = buildDynamicTurnContext(this.cwd);
     store.append("user_message", { content: `${envTag}\n${userPrompt}` });
 
-    const maxSteps = config.maxStepsPerTurn;
+    const maxSteps = config.limits.agent.maxStepsPerTurn;
     let steps = 0;
     let finalText = "";
     let lastErrorSignature = "";

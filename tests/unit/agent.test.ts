@@ -249,7 +249,7 @@ describe("loop robustness", () => {
         return body.tools?.length ? toolCall([{ id: `c${toolsSeen.length}`, name: "list_dir", args: {} }]) : text("final report");
       },
       (_root, config) => {
-        config.maxStepsPerTurn = 3;
+        config.limits.agent.maxStepsPerTurn = 3;
       }
     );
     try {

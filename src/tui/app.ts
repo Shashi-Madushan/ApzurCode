@@ -1,6 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { BRAND } from "../config/branding.ts";
 import { loadAgentConfig } from "../config/settings.ts";
 import { Agent } from "../core/agent.ts";
@@ -10,15 +7,28 @@ import { EventBus, type AgentEvent } from "../core/events.ts";
 import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
 import { ProviderRegistry } from "../providers/registry.ts";
 import { ModelRouter } from "../providers/router.ts";
-import type { ModelSpec, ProviderConfig } from "../providers/types.ts";
-import { initStarterAgentsMd, loadProjectMemory } from "../session/project-memory.ts";
-import { SessionStore, type SessionSummary } from "../session/store.ts";
-import { reconstructActiveMessages, renderSessionTree } from "../session/tree.ts";
+import type { ModelSpec } from "../providers/types.ts";
+import { loadProjectMemory } from "../session/project-memory.ts";
+import { SessionStore } from "../session/store.ts";
+import { renderSessionTree } from "../session/tree.ts";
 import { CheckpointManager } from "../tools/checkpoints.ts";
 import { PermissionEngine, type PermissionRequest } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
 import { formatTokenCount } from "../context/token-counter.ts";
+import { applyChatEvent, replaySessionBlocks, type ChatBlock, type SubagentTracker } from "./chat-model.ts";
+import { highlightMentions, renderChatLines, SPINNER_FRAMES } from "./chat-render.ts";
+import { getGitBranchSafe, shortenPath } from "./format.ts";
 import { renderTopHeader } from "./header.ts";
+import {
+  buildPermissionBox,
+  buildPickerBox,
+  buildSessionsBox,
+  filterPickerItems,
+  filterSessions,
+  type ActiveModal,
+} from "./modal-views.ts";
+import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
+import { buildSuggestionPopup } from "./suggestion-popup.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { compositeOverlay, type OverlayBox } from "./modals.ts";
 import {
@@ -27,7 +37,7 @@ import {
   renderProviderManagerModal,
   type ProviderManagerState,
 } from "./provider-modal.ts";
-import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth, wrapLine } from "./screen.ts";
+import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth } from "./screen.ts";
 import {
   expandFileMentions,
   getSuggestionsForInput,
@@ -42,84 +52,6 @@ export interface TuiOptions {
   providerOverride?: string;
   modelOverride?: string;
   permissionModeOverride?: PermissionMode;
-}
-
-interface ChatBlock {
-  kind: "user" | "assistant" | "tool" | "system" | "compaction" | "error";
-  title?: string;
-  text: string;
-  thinking?: string;
-  diff?: string;
-  ok?: boolean;
-  durationMs?: number;
-  running?: boolean;
-  toolCallId?: string;
-}
-
-type ActiveModal =
-  | {
-      kind: "picker";
-      title: string;
-      subtitle: string;
-      footer: string;
-      query: string;
-      selectedIdx: number;
-      enableModelActions?: boolean;
-      items: Array<{ label: string; detail: string; searchText: string; value: unknown }>;
-      onAction: (value: unknown, action: "select" | "favorite" | "compaction" | "refresh") => void | Promise<void>;
-    }
-  | {
-      kind: "permission";
-      req: PermissionRequest;
-      selectedIdx: number;
-      resolve: (ans: "once" | "session" | "deny") => void;
-    }
-  | {
-      kind: "providers";
-      state: ProviderManagerState;
-    }
-  | {
-      kind: "sessions";
-      sessions: SessionSummary[];
-      query: string;
-      selectedIdx: number;
-      markedIds: Set<string>;
-      confirmDelete: boolean;
-    };
-
-const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-function shortenPath(p: string): string {
-  const home = homedir();
-  return p.startsWith(home) ? `~${p.slice(home.length)}` : p;
-}
-
-function getGitBranchSafe(cwd: string): string {
-  try {
-    return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd,
-      encoding: "utf8",
-      timeout: 800,
-    }).trim();
-  } catch {
-    return "";
-  }
-}
-
-function highlightMentions(text: string): string {
-  return text.replace(/(^|\s)(@[^\s]+)/g, `$1${STYLE.cyan}${STYLE.bold}$2${STYLE.reset}`);
-}
-
-function styleMarkdownLine(line: string, inCodeBlock: boolean): string {
-  if (inCodeBlock) {
-    return `${STYLE.bgDark}${STYLE.white}  ${line}${STYLE.reset}`;
-  }
-  if (line.startsWith("### ")) return `${STYLE.bold}${STYLE.cyan}${line.slice(4)}${STYLE.reset}`;
-  if (line.startsWith("## ")) return `${STYLE.bold}${STYLE.cyan}${line.slice(3)}${STYLE.reset}`;
-  if (line.startsWith("# ")) return `${STYLE.bold}${STYLE.magenta}${line.slice(2)}${STYLE.reset}`;
-  return line
-    .replace(/\*\*([^*]+)\*\*/g, `${STYLE.bold}$1${STYLE.reset}`)
-    .replace(/`([^`]+)`/g, `${STYLE.cyan}$1${STYLE.reset}`);
 }
 
 export async function runTuiApp(opts: TuiOptions): Promise<void> {
@@ -222,7 +154,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, askUser }, ref);
 
   let agent = makeAgent(initialRef);
-  const subagentBlocks = new Map<string, { block: ChatBlock; label: string; tools: number }>();
+  const subagentBlocks: SubagentTracker = new Map();
   let mcpClients: McpClient[] = [];
   const customCommands = loadCustomCommands(opts.workspaceRoot);
   SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
@@ -243,128 +175,14 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     });
   }
 
-  // Subscribe to Agent events
   events.subscribe((ev: AgentEvent) => {
-    switch (ev.type) {
-      case "turn_start":
-        isStreaming = true;
-        blocks.push({ kind: "assistant", text: "", thinking: "", running: true });
-        scrollOffset = 0;
-        break;
-      case "thinking_delta": {
-        const last = blocks[blocks.length - 1];
-        if (last && last.kind === "assistant") {
-          last.thinking = (last.thinking ?? "") + ev.text;
-        }
-        break;
-      }
-      case "text_delta": {
-        let last = blocks[blocks.length - 1];
-        if (!last || last.kind !== "assistant") {
-          last = { kind: "assistant", text: "", running: true };
-          blocks.push(last);
-        }
-        last.text += ev.text;
-        break;
-      }
-      case "tool_call_start": {
-        const last = blocks[blocks.length - 1];
-        if (last && last.kind === "assistant") last.running = false;
-        const preview = ev.toolCall.arguments.replace(/\s+/g, " ").slice(0, 90);
-        blocks.push({
-          kind: "tool",
-          toolCallId: ev.toolCall.id,
-          title: `${ev.toolCall.name} ${preview}`,
-          text: "",
-          running: true,
-        });
-        break;
-      }
-      case "tool_output_delta": {
-        const toolBlock = [...blocks].reverse().find((b) => b.kind === "tool" && b.toolCallId === ev.toolCallId);
-        if (toolBlock) {
-          toolBlock.text = (toolBlock.text + ev.chunk).slice(-config.limits.tui.toolStreamBufferChars);
-        }
-        break;
-      }
-      case "tool_call_end": {
-        const toolBlock = [...blocks].reverse().find((b) => b.kind === "tool" && b.toolCallId === ev.toolCall.id);
-        if (toolBlock) {
-          toolBlock.running = false;
-          toolBlock.ok = ev.ok;
-          toolBlock.durationMs = ev.durationMs;
-          toolBlock.diff = ev.diff;
-          toolBlock.text = ev.output;
-        }
-        if (agent.getCwd() !== lastCwdForBranch) {
-          lastCwdForBranch = agent.getCwd();
-          gitBranch = getGitBranchSafe(lastCwdForBranch);
-        }
-        break;
-      }
-      case "compaction_start":
-        blocks.push({
-          kind: "compaction",
-          text: `Compacting context (${ev.reason}, ${formatTokenCount(ev.currentTokens)} tokens)...`,
-        });
-        break;
-      case "compaction_end":
-        blocks.push({
-          kind: "compaction",
-          text: `Context compacted: ${formatTokenCount(ev.preTokens)} → ${formatTokenCount(ev.postTokens)} tokens.`,
-        });
-        break;
-      case "subagent_queued":
-      case "subagent_start": {
-        const label = ev.type === "subagent_start" ? `${ev.name} (${ev.subagentType}): ${ev.description}` : ev.name;
-        const block: ChatBlock = { kind: "system", text: `▸ ${label} · ${ev.type === "subagent_start" ? "running" : "queued"}` };
-        const existing = subagentBlocks.get(ev.id);
-        if (existing) {
-          existing.label = label;
-          existing.block.text = block.text;
-        } else {
-          subagentBlocks.set(ev.id, { block, label, tools: 0 });
-          blocks.push(block);
-        }
-        break;
-      }
-      case "subagent_progress": {
-        const entry = subagentBlocks.get(ev.id);
-        if (entry) {
-          entry.tools++;
-          entry.block.text = `▸ ${entry.label} · ${entry.tools} tool call(s) · ${ev.message}`;
-        }
-        break;
-      }
-      case "subagent_end": {
-        const entry = subagentBlocks.get(ev.id);
-        if (entry) {
-          entry.block.text = `${ev.ok ? "✓" : "✗"} ${entry.label} · ${ev.steps} steps · ${formatTokenCount(ev.totalTokens)} tokens`;
-          subagentBlocks.delete(ev.id);
-        }
-        break;
-      }
-      case "failover":
-        blocks.push({
-          kind: "system",
-          text: `⇄ Failover: ${ev.from} → ${ev.to} (${ev.reason})`,
-        });
-        break;
-      case "warning":
-        blocks.push({ kind: "system", text: `⚠ ${ev.message}` });
-        break;
-      case "error":
-        blocks.push({ kind: "error", text: ev.message });
-        break;
-      case "turn_end": {
-        isStreaming = false;
-        pendingAnswer = null;
-        for (const b of blocks) {
-          if (b.running) b.running = false;
-        }
-        if (ev.aborted) blocks.push({ kind: "system", text: "[Turn cancelled by user]" });
-        break;
-      }
+    const effect = applyChatEvent(blocks, subagentBlocks, ev, config.limits.tui.toolStreamBufferChars);
+    if (effect.streaming !== undefined) isStreaming = effect.streaming;
+    if (ev.type === "turn_start") scrollOffset = 0;
+    if (effect.turnEnded) pendingAnswer = null;
+    if (effect.toolEnded && agent.getCwd() !== lastCwdForBranch) {
+      lastCwdForBranch = agent.getCwd();
+      gitBranch = getGitBranchSafe(lastCwdForBranch);
     }
     scheduleRender();
   });
@@ -478,37 +296,6 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     scheduleRender();
   };
 
-  const formatRelativeAge = (ms: number): string => {
-    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diffSec < 60) return `${diffSec}s ago`;
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return `${diffHr}h ago`;
-    return `${Math.floor(diffHr / 24)}d ago`;
-  };
-
-  const replaySessionBlocks = (targetStore: SessionStore): ChatBlock[] => {
-    const restored = reconstructActiveMessages(targetStore);
-    const out: ChatBlock[] = [{ kind: "system", text: `Resumed session ${targetStore.sessionId} (${restored.length} active messages).` }];
-    for (const msg of restored) {
-      if (msg.role === "user") {
-        const clean = msg.content.replace(/^<env[^>]*\/>\n?/, "");
-        out.push({ kind: msg.metadata?.isCompactionSummary ? "compaction" : "user", text: clean });
-      } else if (msg.role === "assistant") {
-        out.push({ kind: "assistant", text: msg.content, thinking: msg.thinking });
-      } else if (msg.role === "tool") {
-        out.push({
-          kind: "tool",
-          title: msg.toolName ?? "tool",
-          text: msg.content,
-          ok: !msg.isError,
-        });
-      }
-    }
-    return out;
-  };
-
   const openSessionsManager = () => {
     const sessions = SessionStore.listSessions(opts.workspaceRoot);
     activeModal = {
@@ -558,262 +345,38 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     scheduleRender();
   };
 
-  const handleSlashCommand = async (raw: string): Promise<boolean> => {
-    const [cmd, ...rest] = raw.trim().split(/\s+/);
-    if (cmd === "/exit" || cmd === "/quit") return true;
-
-    if (cmd === "/model") {
-      openModelPicker();
-      return false;
-    }
-    if (cmd === "/tree") {
-      openTreePicker();
-      return false;
-    }
-    if (cmd === "/resume" || cmd === "/sessions") {
-      openSessionsManager();
-      return false;
-    }
-    if (cmd === "/mode") {
-      const target = rest[0] as PermissionMode | undefined;
-      if (target && ["plan", "manual", "accept-edits", "auto"].includes(target)) {
-        permissions.setMode(target);
-      } else {
-        permissions.cycleMode();
-      }
-      blocks.push({ kind: "system", text: `Permission mode set to: ${permissions.getMode()}` });
-      return false;
-    }
-    if (cmd === "/providers") {
-      openProvidersManager();
-      return false;
-    }
-    if (cmd === "/provider") {
-      const sub = rest[0] ?? "manage";
-      if (sub === "manage") {
-        openProvidersManager();
-        return false;
-      }
-      if (sub === "add") {
-        openProvidersManager({ kind: "add_preset", selectedIdx: 0 });
-        return false;
-      }
-      if (sub === "list") {
-        const lines = registry.getProviders().map((p) => {
-          const ready = registry.isConfigured(p) ? "ready" : `needs ${p.apiKeyEnv ?? "key"}`;
-          return `• ${p.id} (${p.name}) — ${p.baseUrl} [${ready}]`;
-        });
-        blocks.push({ kind: "system", text: `Configured Providers:\n${lines.join("\n")}` });
-        return false;
-      }
-      if (sub === "test") {
-        blocks.push({ kind: "system", text: "Testing provider /v1/models discovery..." });
-        scheduleRender();
-        const r = await registry.refreshModels(rest[1]);
-        blocks.push({
-          kind: "system",
-          text: `Discovered ${r.updated} models.${r.errors.length ? `\nErrors: ${r.errors.join("\n")}` : ""}`,
-        });
-        return false;
-      }
-      if (sub === "remove" && rest[1]) {
-        const ok = registry.removeProvider(rest[1]);
-        blocks.push({ kind: "system", text: ok ? `Removed provider "${rest[1]}".` : `Provider "${rest[1]}" not found.` });
-        return false;
-      }
-      blocks.push({ kind: "system", text: "Usage: /provider [list | add | test [id] | remove <id>]" });
-      return false;
-    }
-    if (cmd === "/compact") {
-      const msg = await agent.manualCompact(rest.join(" ") || undefined);
-      blocks.push({ kind: "compaction", text: msg });
-      return false;
-    }
-    if (cmd === "/context") {
-      const s = agent.getContextStats();
-      blocks.push({
-        kind: "system",
-        text: `Context: ${formatTokenCount(s.tokens)} / ${formatTokenCount(s.contextWindow)} (effective ${formatTokenCount(s.effectiveWindow)}, ${Math.round(s.ratio * 100)}%, total session tokens: ${formatTokenCount(s.totalTokens)})`,
-      });
-      return false;
-    }
-    if (cmd === "/fork") {
+  const slashHost: SlashHost = {
+    workspaceRoot: opts.workspaceRoot,
+    permissions,
+    registry,
+    customCommands,
+    getAgent: () => agent,
+    getStore: () => store,
+    getCheckpoints: () => checkpoints,
+    say: (block) => blocks.push(block),
+    render: scheduleRender,
+    openModelPicker: () => openModelPicker(),
+    openTreePicker,
+    openSessionsManager,
+    openProvidersManager: (submode) => openProvidersManager(submode),
+    forkSession: () => {
       store = store.forkToNewSession(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
       agent = makeAgent(agent.getActiveModelRef());
       blocks.push({ kind: "system", text: `Forked into new session: ${store.sessionId}` });
-      return false;
-    }
-    if (cmd === "/rewind") {
-      const targetNode = rest[0] ?? store.getAncestors().reverse().find((e) => e.type === "assistant_message")?.id;
-      if (!targetNode) {
-        blocks.push({ kind: "system", text: "No assistant turn found to rewind." });
-        return false;
-      }
-      const res = checkpoints.rewindNode(targetNode);
-      blocks.push({
-        kind: "system",
-        text: `Rewound ${targetNode}: restored ${res.restored.length} file(s), deleted ${res.deleted.length} new file(s).`,
-      });
-      return false;
-    }
-    if (cmd === "/memory") {
-      const mem = loadProjectMemory(opts.workspaceRoot);
-      const body = existsSync(mem.autoMemoryPath) ? readFileSync(mem.autoMemoryPath, "utf8").slice(0, 1200) : "(empty)";
-      blocks.push({
-        kind: "system",
-        text: `Repo instructions: ${mem.repoInstructionsPath ?? "(none)"}\nMEMORY.md: ${mem.autoMemoryPath}\n\n${body}`,
-      });
-      return false;
-    }
-    if (cmd === "/init") {
-      const res = initStarterAgentsMd(opts.workspaceRoot);
-      hasAgentsMd = true;
-      agent.reloadProjectMemory();
-      blocks.push({ kind: "system", text: res.created ? `Created ${res.path}` : `${res.path} already exists.` });
-      return false;
-    }
-    if (cmd === "/clear") {
+    },
+    clearSession: () => {
       store = new SessionStore(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
       agent = makeAgent(agent.getActiveModelRef());
       blocks = [{ kind: "system", text: `Started fresh session ${store.sessionId}.` }];
       scrollOffset = 0;
-      return false;
-    }
-    if (cmd === "/agents") {
-      const lines = agent.getProfiles().filter((p) => p.name !== "main").map((p) => `${p.name.padEnd(14)} ${p.description}`);
-      const custom = Array.from(customCommands.keys()).map((n) => `/${n}`).join(" ") || "(none)";
-      blocks.push({ kind: "system", text: `Subagent profiles (used by the task tool):\n${lines.join("\n")}\nCustom commands: ${custom}` });
-      return false;
-    }
-    if (cmd === "/help") {
-      blocks.push({
-        kind: "system",
-        text: [
-          "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll) · Alt+Enter (newline)",
-          "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
-          "Commands: /model  /provider  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
-        ].join("\n"),
-      });
-      return false;
-    }
-
-    blocks.push({ kind: "error", text: `Unknown command "${cmd}". Type /help to see available commands.` });
-    return false;
+    },
+    onAgentsMdCreated: () => {
+      hasAgentsMd = true;
+    },
   };
-
-  const buildViewportLines = (cols: number): string[] => {
-    const contentWidth = Math.max(20, cols - 4);
-    const lines: string[] = [];
-
-    for (const block of blocks) {
-      if (block.kind === "user") {
-        const highlighted = highlightMentions(block.text);
-        const wrapped = highlighted.split(/\r?\n/).flatMap((l) => wrapLine(l, contentWidth - 2));
-        wrapped.forEach((wl, idx) => {
-          const prefix = idx === 0 ? `${STYLE.cyan}${STYLE.bold}❯ ${STYLE.reset}` : "  ";
-          lines.push(`${prefix}${wl}`);
-        });
-        lines.push("");
-        continue;
-      }
-
-      if (block.kind === "assistant") {
-        if (block.thinking) {
-          const thinkLines = block.thinking.split(/\r?\n/);
-          if (showDetails) {
-            lines.push(`${STYLE.dim}${STYLE.italic}▾ [thinking · ${thinkLines.length} lines · Ctrl+O to collapse]${STYLE.reset}`);
-            for (const tl of thinkLines) {
-              for (const wl of wrapLine(tl, contentWidth - 2)) {
-                lines.push(`  ${STYLE.dim}${STYLE.italic}${wl}${STYLE.reset}`);
-              }
-            }
-          } else {
-            lines.push(
-              `${STYLE.dim}${STYLE.italic}▸ [thinking · ${block.thinking.length} chars · press Ctrl+O to expand]${STYLE.reset}`
-            );
-          }
-        }
-
-        let inCode = false;
-        for (const rawLine of block.text.split(/\r?\n/)) {
-          if (rawLine.trim().startsWith("```")) {
-            inCode = !inCode;
-            lines.push(`${STYLE.dim}${rawLine}${STYLE.reset}`);
-            continue;
-          }
-          const styled = styleMarkdownLine(rawLine, inCode);
-          for (const wl of wrapLine(styled, contentWidth)) {
-            lines.push(wl);
-          }
-        }
-        if (block.running) {
-          lines.push(`${STYLE.cyan}${SPINNER_FRAMES[spinnerIdx % SPINNER_FRAMES.length]} streaming...${STYLE.reset}`);
-        }
-        lines.push("");
-        continue;
-      }
-
-      if (block.kind === "tool") {
-        const icon = block.running
-          ? `${STYLE.cyan}${SPINNER_FRAMES[spinnerIdx % SPINNER_FRAMES.length]}${STYLE.reset}`
-          : block.ok
-            ? `${STYLE.green}✓${STYLE.reset}`
-            : `${STYLE.red}✗${STYLE.reset}`;
-        const dur = block.durationMs !== undefined ? ` ${STYLE.dim}(${(block.durationMs / 1000).toFixed(2)}s)${STYLE.reset}` : "";
-        lines.push(`${icon} ${STYLE.bold}${truncateVisible(block.title ?? "tool", contentWidth - 12)}${STYLE.reset}${dur}`);
-
-        if (block.diff) {
-          for (const dl of block.diff.split(/\r?\n/).slice(0, showDetails ? 80 : 14)) {
-            const color =
-              dl.startsWith("+") && !dl.startsWith("+++")
-                ? STYLE.green
-                : dl.startsWith("-") && !dl.startsWith("---")
-                  ? STYLE.red
-                  : dl.startsWith("@@")
-                    ? STYLE.cyan
-                    : STYLE.dim;
-            lines.push(`  ${color}${truncateVisible(dl, contentWidth - 2)}${STYLE.reset}`);
-          }
-        } else if (showDetails && block.text) {
-          for (const ol of block.text.split(/\r?\n/).slice(0, 20)) {
-            lines.push(`  ${STYLE.dim}${truncateVisible(ol, contentWidth - 2)}${STYLE.reset}`);
-          }
-        } else if (!block.running && block.ok === false && block.text) {
-          const firstErr = block.text.split(/\r?\n/)[0] ?? "";
-          lines.push(`  ${STYLE.red}${truncateVisible(firstErr, contentWidth - 2)}${STYLE.reset}`);
-        }
-        continue;
-      }
-
-      if (block.kind === "compaction") {
-        for (const wl of wrapLine(block.text, contentWidth)) {
-          lines.push(`${STYLE.magenta}⟳ ${wl}${STYLE.reset}`);
-        }
-        lines.push("");
-        continue;
-      }
-
-      if (block.kind === "error") {
-        for (const wl of wrapLine(block.text, contentWidth)) {
-          lines.push(`${STYLE.red}✗ ${wl}${STYLE.reset}`);
-        }
-        lines.push("");
-        continue;
-      }
-
-      // system info block
-      for (const rawLine of block.text.split(/\r?\n/)) {
-        for (const wl of wrapLine(rawLine, contentWidth)) {
-          lines.push(`${STYLE.dim}${wl}${STYLE.reset}`);
-        }
-      }
-      lines.push("");
-    }
-
-    return lines;
-  };
+  const handleSlashCommand = (raw: string): Promise<boolean> => runSlashCommand(raw, slashHost);
 
   const renderFrame = () => {
     const cols = screen.cols;
@@ -877,7 +440,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const viewportHeight = Math.max(minViewportRows, rows - headerRows - suggestionRows - composerRows - footerRows);
 
     // 3. Scrollable Conversation Viewport
-    const allLines = buildViewportLines(cols);
+    const allLines = renderChatLines(blocks, { cols, showDetails, spinnerIdx });
     const maxScroll = Math.max(0, allLines.length - viewportHeight);
     if (scrollOffset > maxScroll) scrollOffset = maxScroll;
     const endIdx = allLines.length - scrollOffset;
@@ -892,44 +455,16 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     }
     frame.push(...visible);
 
-    // 4. Floating PWD-Aware Suggestion Popup (docked directly above composer)
-    if (suggestionRows > 0) {
-      const boxW = Math.max(30, Math.min(cols - 2, 96));
-      const isMention = visibleSuggestions[0]?.kind === "file" || visibleSuggestions[0]?.kind === "dir";
-      const rangeSuffix =
-        suggestions.length > visibleSuggestions.length
-          ? ` (${suggestionWindowStart + 1}-${suggestionWindowStart + visibleSuggestions.length} of ${suggestions.length})`
-          : isMention
-            ? ""
-            : ` (${suggestions.length})`;
-      const rawPopTitle = isMention
-        ? ` PWD Mentions (${shortenPath(agent.getCwd())})${rangeSuffix} — Tab/Enter `
-        : ` Slash Commands${rangeSuffix} — Enter to run · Tab to complete `;
-      const popTitle = truncateVisible(rawPopTitle, Math.max(10, boxW - 6));
-      const ruleFill = Math.max(1, boxW - visibleWidth(popTitle) - 3);
-      frame.push(` ${STYLE.dim}╭─${STYLE.cyan}${popTitle}${STYLE.reset}${STYLE.dim}${"─".repeat(ruleFill)}╮${STYLE.reset}`);
-
-      const labelColW = Math.min(34, Math.max(16, Math.floor((boxW - 6) * 0.45)));
-      const descColW = Math.max(8, boxW - labelColW - 6);
-
-      visibleSuggestions.forEach((s, idx) => {
-        const selected = suggestionWindowStart + idx === suggestionIdx;
-        const prefix = selected ? "▸" : " ";
-        const icon =
-          s.kind === "dir" ? " [dir] " : s.kind === "file" ? " " : s.kind === "subcommand" ? " ↳ " : " ";
-        const labelCol = padRightVisible(`${prefix}${icon}${s.label}`, labelColW);
-        const descCol = truncateVisible(s.description, descColW);
-        if (selected) {
-          const rowPlain = padRightVisible(`${labelCol} ${descCol}`, boxW - 4, STYLE.bgSelect);
-          frame.push(` ${STYLE.dim}│${STYLE.reset} ${STYLE.bgSelect}${STYLE.bold}${rowPlain}${STYLE.reset} ${STYLE.dim}│${STYLE.reset}`);
-        } else {
-          const rowBody = padRightVisible(`${labelCol} ${STYLE.dim}${descCol}${STYLE.reset}`, boxW - 4);
-          frame.push(` ${STYLE.dim}│${STYLE.reset} ${rowBody} ${STYLE.dim}│${STYLE.reset}`);
-        }
-      });
-
-      frame.push(` ${STYLE.dim}╰${"─".repeat(boxW - 2)}╯${STYLE.reset}`);
-    }
+    frame.push(
+      ...buildSuggestionPopup({
+        visible: visibleSuggestions,
+        windowStart: suggestionWindowStart,
+        selectedIdx: suggestionIdx,
+        total: suggestions.length,
+        cols,
+        cwdShort: shortenPath(agent.getCwd()),
+      })
+    );
 
     // 5. Docked Input Composer (clean, no duplicated model/mode text)
     const borderCol = isStreaming ? STYLE.yellow : STYLE.cyan;
@@ -971,123 +506,12 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     let showCursor: { row: number; col: number } | undefined = activeModal ? undefined : { row: cursorRow, col: cursorCol };
 
     if (activeModal) {
-      if (activeModal.kind === "picker") {
-        const q = activeModal.query.toLowerCase();
-        const filtered = activeModal.items.filter((it) => !q || it.searchText.toLowerCase().includes(q));
-        if (activeModal.selectedIdx >= filtered.length) {
-          activeModal.selectedIdx = Math.max(0, filtered.length - 1);
-        }
-        const maxRows = Math.max(5, rows - 12);
-        const start = Math.max(0, activeModal.selectedIdx - Math.floor(maxRows / 2));
-        const slice = filtered.slice(start, start + maxRows);
-        const pickerSelectedIdx = activeModal.selectedIdx;
-
-        const bodyLines: string[] = [
-          `${STYLE.yellow}Search:${STYLE.reset} ${activeModal.query}${STYLE.dim}▌${STYLE.reset}`,
-          "",
-          ...(slice.length === 0
-            ? [`${STYLE.dim}(no matching items)${STYLE.reset}`]
-            : slice.map((it, i) => {
-                const isSel = start + i === pickerSelectedIdx;
-                const line = `${isSel ? "❯ " : "  "}${it.label} ${STYLE.dim}${it.detail}${STYLE.reset}`;
-                return isSel ? `${STYLE.bgSelect}${STYLE.bold}${line}${STYLE.reset}` : line;
-              })),
-        ];
-
-        const box: OverlayBox = {
-          title: activeModal.title,
-          subtitle: activeModal.subtitle,
-          lines: bodyLines,
-          footer: activeModal.footer,
-        };
-        finalFrame = compositeOverlay(frame, cols, rows, box);
-      } else if (activeModal.kind === "permission") {
-        const modalBoxW = Math.max(24, Math.min(cols - 4, Math.max(54, Math.floor(cols * 0.82))));
-        const modalInnerW = Math.max(16, modalBoxW - 4);
-        const permChoices = [
-          { key: "y", label: "[y] Allow once", color: STYLE.green },
-          { key: "a", label: "[a] Always this session", color: STYLE.cyan },
-          { key: "n", label: "[n] Deny", color: STYLE.red },
-        ];
-        const permSelectedIdx = activeModal.selectedIdx;
-        const summaryLines = wrapLine(activeModal.req.summary, modalInnerW).map(
-          (line) => `${STYLE.bold}${line}${STYLE.reset}`
-        );
-        const choiceLines =
-          modalInnerW >= 66
-            ? [
-                permChoices
-                  .map((c, idx) =>
-                    idx === permSelectedIdx
-                      ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
-                      : `  ${c.color}${c.label}${STYLE.reset}`
-                  )
-                  .join("   "),
-              ]
-            : permChoices.map((c, idx) =>
-                idx === permSelectedIdx
-                  ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
-                  : `   ${c.color}${c.label}${STYLE.reset}`
-              );
-        const box: OverlayBox = {
-          title: "Permission Required",
-          subtitle: `Tool: ${activeModal.req.toolName} · Mode: ${permissions.getMode()}`,
-          lines: ["", ...summaryLines, "", ...choiceLines],
-          footer: "←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny",
-        };
-        finalFrame = compositeOverlay(frame, cols, rows, box);
-      } else if (activeModal.kind === "providers") {
-        const box = renderProviderManagerModal(activeModal.state, registry, rows);
-        finalFrame = compositeOverlay(frame, cols, rows, box);
-      } else if (activeModal.kind === "sessions") {
-        const q = activeModal.query.toLowerCase();
-        const filtered = activeModal.sessions.filter(
-          (s) => !q || s.sessionId.toLowerCase().includes(q) || s.preview.toLowerCase().includes(q)
-        );
-        if (activeModal.selectedIdx >= filtered.length) {
-          activeModal.selectedIdx = Math.max(0, filtered.length - 1);
-        }
-        const maxRows = Math.max(5, rows - 13);
-        const start = Math.max(0, activeModal.selectedIdx - Math.floor(maxRows / 2));
-        const slice = filtered.slice(start, start + maxRows);
-        const markedIds = activeModal.markedIds;
-        const sessionSelectedIdx = activeModal.selectedIdx;
-        const markedCount = markedIds.size;
-
-        const bodyLines: string[] = [
-          `${STYLE.yellow}Filter:${STYLE.reset} ${activeModal.query}${STYLE.dim}▌${STYLE.reset}` +
-            (markedCount > 0 ? `   ${STYLE.cyan}${STYLE.bold}${markedCount} selected${STYLE.reset}` : ""),
-          "",
-          ...(slice.length === 0
-            ? [`${STYLE.dim}(no saved sessions found)${STYLE.reset}`]
-            : slice.map((s, i) => {
-                const isSel = start + i === sessionSelectedIdx;
-                const isMarked = markedIds.has(s.sessionId);
-                const isCur = s.sessionId === store.sessionId;
-                const check = isMarked ? `${STYLE.red}[x]${STYLE.reset}` : `${STYLE.dim}[ ]${STYLE.reset}`;
-                const curTag = isCur ? ` ${STYLE.green}(current)${STYLE.reset}` : "";
-                const meta = `${formatRelativeAge(s.updatedAt)} · ${s.entryCount} entries`;
-                const row = `${isSel ? "▸ " : "  "}${check} ${s.sessionId.slice(0, 14)}${curTag}  ${STYLE.dim}${meta} · ${s.preview}${STYLE.reset}`;
-                return isSel ? `${STYLE.bgSelect}${STYLE.bold}${row}${STYLE.reset}` : row;
-              })),
-        ];
-
-        if (activeModal.confirmDelete) {
-          const targetCount = markedCount > 0 ? markedCount : filtered[activeModal.selectedIdx] ? 1 : 0;
-          bodyLines.push("");
-          bodyLines.push(
-            `${STYLE.red}${STYLE.bold}Confirm delete ${targetCount} session${targetCount === 1 ? "" : "s"}? Press [y] to delete permanently, or any other key to cancel.${STYLE.reset}`
-          );
-        }
-
-        const box: OverlayBox = {
-          title: `Session History Manager (${activeModal.sessions.length} saved)`,
-          subtitle: "↑/↓ move · Space: toggle select · a: select all · d/Del: delete selected · Enter: resume",
-          lines: bodyLines,
-          footer: "Type to filter · Space: multi-select · d: delete · Enter: resume · Esc: close",
-        };
-        finalFrame = compositeOverlay(frame, cols, rows, box);
-      }
+      let box: OverlayBox | undefined;
+      if (activeModal.kind === "picker") box = buildPickerBox(activeModal, rows);
+      else if (activeModal.kind === "permission") box = buildPermissionBox(activeModal, cols, permissions.getMode());
+      else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, rows);
+      else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, rows, store.sessionId);
+      if (box) finalFrame = compositeOverlay(frame, cols, rows, box);
     }
 
     screen.flushFrame(finalFrame, showCursor);
@@ -1144,10 +568,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       }
 
       if (activeModal.kind === "sessions") {
-        const q = activeModal.query.toLowerCase();
-        const filtered = activeModal.sessions.filter(
-          (s) => !q || s.sessionId.toLowerCase().includes(q) || s.preview.toLowerCase().includes(q)
-        );
+        const filtered = filterSessions(activeModal);
 
         if (activeModal.confirmDelete) {
           if (ev.type === "char" && ev.text.toLowerCase() === "y") {
@@ -1241,8 +662,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       }
 
       if (activeModal.kind === "picker") {
-        const q = activeModal.query.toLowerCase();
-        const filtered = activeModal.items.filter((it) => !q || it.searchText.toLowerCase().includes(q));
+        const filtered = filterPickerItems(activeModal);
         if (ev.type === "escape") {
           activeModal = null;
         } else if (ev.type === "up") {
