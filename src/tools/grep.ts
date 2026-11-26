@@ -1,0 +1,96 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import type { ToolDefinition } from "./types.ts";
+
+const IGNORED_DIRS = new Set([".git", "node_modules", ".forge", "dist", ".next", "coverage"]);
+const MAX_FILE_BYTES = 1_048_576; // 1MB
+
+export const grepTool: ToolDefinition = {
+  name: "grep",
+  description: "Search file contents with a regular expression. Returns file:line:content matches.",
+  mutating: false,
+  parameters: {
+    type: "object",
+    properties: {
+      pattern: { type: "string", description: "Regular expression to search for" },
+      path: { type: "string", description: "File or directory to search (default cwd)" },
+      case_insensitive: { type: "boolean", description: "Case-insensitive search (default false)" },
+      limit: { type: "integer", description: "Max matching lines (default 100)" },
+    },
+    required: ["pattern"],
+  },
+  async execute(args, ctx) {
+    const patternStr = String(args.pattern ?? "");
+    if (!patternStr) return { ok: false, output: "Error: pattern is required." };
+
+    let regex: RegExp;
+    try {
+      regex = new RegExp(patternStr, args.case_insensitive ? "i" : "");
+    } catch (err) {
+      return { ok: false, output: `Error: Invalid regex "${patternStr}": ${(err as Error).message}` };
+    }
+
+    const target = args.path
+      ? isAbsolute(String(args.path))
+        ? String(args.path)
+        : resolve(ctx.cwd, String(args.path))
+      : ctx.cwd;
+    const limit = Math.max(1, Math.min(300, Number(args.limit ?? 100) || 100));
+    const matches: string[] = [];
+
+    const scanFile = (filePath: string) => {
+      if (matches.length >= limit) return;
+      let stat;
+      try {
+        stat = statSync(filePath);
+      } catch {
+        return;
+      }
+      if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return;
+      const buf = readFileSync(filePath);
+      if (buf.subarray(0, 1024).includes(0)) return; // Skip binary
+
+      const rel = relative(ctx.cwd, filePath) || filePath;
+      const lines = buf.toString("utf8").split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (regex.test(line)) {
+          const clipped = line.length > 200 ? `${line.slice(0, 200)}...` : line;
+          matches.push(`${rel}:${i + 1}:${clipped}`);
+          if (matches.length >= limit) return;
+        }
+      }
+    };
+
+    const walk = (dir: string) => {
+      if (matches.length >= limit) return;
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile()) scanFile(full);
+        if (matches.length >= limit) return;
+      }
+    };
+
+    try {
+      const st = statSync(target);
+      if (st.isFile()) scanFile(target);
+      else walk(target);
+    } catch (err) {
+      return { ok: false, output: `Error accessing ${target}: ${(err as Error).message}` };
+    }
+
+    if (matches.length === 0) {
+      return { ok: true, output: `No matches for /${patternStr}/ in ${target}.` };
+    }
+    const suffix = matches.length >= limit ? `\n... [Capped at ${limit} matches]` : "";
+    return { ok: true, output: matches.join("\n") + suffix };
+  },
+};

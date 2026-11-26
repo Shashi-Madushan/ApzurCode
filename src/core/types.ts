@@ -1,0 +1,78 @@
+export type Role = "system" | "user" | "assistant" | "tool";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string; // Raw JSON string
+}
+
+export interface ChatMessage {
+  role: Role;
+  content: string;
+  thinking?: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens?: number;
+}
+
+export type PermissionMode = "plan" | "manual" | "accept-edits" | "auto";
+
+export interface ProviderModelRef {
+  providerId: string;
+  modelId: string;
+}
+
+export interface CompactionPayload {
+  summary: string;
+  compactedUpToId: string;
+  preTokens: number;
+  postTokens: number;
+  focus?: string;
+}
+
+export type SessionEntryType =
+  | "session_meta"
+  | "user_message"
+  | "assistant_message"
+  | "tool_result"
+  | "compaction"
+  | "model_change"
+  | "checkpoint_ref";
+
+export interface SessionEntry<T = unknown> {
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  type: SessionEntryType;
+  payload: T;
+  usage?: TokenUsage;
+}
+
+export interface AgentConfig {
+  workspaceRoot: string;
+  permissionMode: PermissionMode;
+  maxStepsPerTurn: number;
+  compaction: {
+    autoCompact: boolean;
+    pruneThresholdRatio: number;
+    compactThresholdRatio: number;
+    preserveRecentRatio: number;
+    maxConsecutiveCompactions: number;
+  };
+  permissions: {
+    allow: string[];
+    deny: string[];
+  };
+  bash: {
+    defaultTimeoutMs: number;
+    maxOutputBytes: number;
+  };
+}

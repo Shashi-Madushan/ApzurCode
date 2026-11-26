@@ -1,0 +1,75 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import type { ToolDefinition } from "./types.ts";
+
+const MAX_LINE_CHARS = 2000;
+
+function isLikelyBinary(buf: Buffer): boolean {
+  const sampleLen = Math.min(buf.length, 4096);
+  for (let i = 0; i < sampleLen; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+export const readFileTool: ToolDefinition = {
+  name: "read_file",
+  description:
+    "Read a text file with 1-indexed line numbers. Use offset and limit for large files.",
+  mutating: false,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Absolute or workspace-relative file path" },
+      offset: { type: "integer", description: "1-indexed start line (default 1)" },
+      limit: { type: "integer", description: "Maximum number of lines to read (default 250)" },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const rawPath = String(args.path ?? "");
+    if (!rawPath) return { ok: false, output: "Error: path is required." };
+
+    const fullPath = isAbsolute(rawPath) ? rawPath : resolve(ctx.cwd, rawPath);
+    if (!existsSync(fullPath)) {
+      return { ok: false, output: `Error: File not found: ${fullPath}` };
+    }
+
+    const stat = statSync(fullPath);
+    if (stat.isDirectory()) {
+      return { ok: false, output: `Error: Path is a directory, not a file: ${fullPath}` };
+    }
+
+    const buf = readFileSync(fullPath);
+    if (isLikelyBinary(buf)) {
+      return { ok: false, output: `Error: Binary file detected (${stat.size} bytes): ${fullPath}` };
+    }
+
+    const text = buf.toString("utf8");
+    const lines = text.split(/\r?\n/);
+    const offset = Math.max(1, Number(args.offset ?? 1) || 1);
+    const limit = Math.max(1, Math.min(1000, Number(args.limit ?? 250) || 250));
+
+    const startIdx = offset - 1;
+    const slice = lines.slice(startIdx, startIdx + limit);
+    const padWidth = String(startIdx + slice.length).length;
+
+    const formatted = slice.map((line, i) => {
+      const lineNo = String(startIdx + i + 1).padStart(padWidth, " ");
+      const clipped =
+        line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)} ... [truncated]` : line;
+      return `${lineNo} | ${clipped}`;
+    });
+
+    const footer =
+      startIdx + slice.length < lines.length
+        ? `\n... [Showing lines ${offset}-${startIdx + slice.length} of ${lines.length}. Pass offset=${startIdx + slice.length + 1} to read more.]`
+        : `\n[End of file: ${lines.length} total lines]`;
+
+    return {
+      ok: true,
+      output: formatted.join("\n") + footer,
+      metadata: { path: fullPath, offset, limit, totalLines: lines.length },
+    };
+  },
+};

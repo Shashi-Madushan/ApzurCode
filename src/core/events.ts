@@ -1,0 +1,36 @@
+import type { TokenUsage, ToolCall } from "./types.ts";
+
+export type AgentEvent =
+  | { type: "turn_start"; prompt: string }
+  | { type: "thinking_delta"; text: string }
+  | { type: "text_delta"; text: string }
+  | { type: "tool_call_start"; toolCall: ToolCall }
+  | { type: "tool_output_delta"; toolCallId: string; chunk: string }
+  | { type: "tool_call_end"; toolCall: ToolCall; ok: boolean; output: string; diff?: string; durationMs: number }
+  | { type: "usage"; usage: TokenUsage; contextTokens: number; contextWindow: number }
+  | { type: "compaction_start"; reason: "auto" | "manual" | "overflow"; currentTokens: number }
+  | { type: "compaction_end"; preTokens: number; postTokens: number; summary: string }
+  | { type: "failover"; from: string; to: string; reason: string }
+  | { type: "info"; message: string }
+  | { type: "warning"; message: string }
+  | { type: "error"; message: string }
+  | { type: "turn_end"; steps: number; aborted?: boolean };
+
+export type EventListener = (event: AgentEvent) => void;
+
+export class EventBus {
+  private listeners = new Set<EventListener>();
+
+  subscribe(listener: EventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  emit(event: AgentEvent): void {
+    for (const listener of this.listeners) {
+      listener(event);
+    }
+  }
+}

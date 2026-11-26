@@ -1,0 +1,20 @@
+{
+  "name": "forge-cli-agent",
+  "version": "0.1.0",
+  "description": "Local-first, multi-provider CLI coding agent with session tree memory, tools, automatic context compaction, and free-tier OpenAI-compatible routing.",
+  "type": "module",
+  "bin": {
+    "forge": "./bin/forge.ts"
+  },
+  "scripts": {
+    "start": "bun run bin/forge.ts",
+    "dev": "bun run bin/forge.ts",
+    "start:node": "node bin/forge.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:node": "node --test tests/unit/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

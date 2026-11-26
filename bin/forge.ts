@@ -1,0 +1,110 @@
+#!/usr/bin/env bun
+import { resolve } from "node:path";
+import { runHeadlessPrompt, runInteractiveRepl } from "../src/cli/repl.ts";
+import type { PermissionMode } from "../src/core/types.ts";
+import { ProviderRegistry } from "../src/providers/registry.ts";
+
+const VERSION = "0.1.0";
+
+function printHelp(): void {
+  console.log(`forge v${VERSION} — Local-first multi-provider CLI coding agent
+
+Usage:
+  forge [options]
+  forge -p "<prompt>" [--output-format text|json|stream-json]
+  forge providers [list|refresh]
+
+Options:
+  -p, --prompt <text>           Run a single non-interactive prompt
+  --output-format <fmt>         Output format for -p: text | json | stream-json (default: text)
+  -c, --continue                Resume the most recent session for this directory
+  --session <id>                Resume a specific session ID
+  --provider <id>               Override LLM provider (e.g. gemini, groq, openrouter, ollama)
+  -m, --model <id>              Override model ID
+  --permission-mode <mode>      plan | manual | accept-edits | auto
+  -v, --version                 Print version
+  -h, --help                    Show help
+`);
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const workspaceRoot = resolve(process.cwd());
+
+  if (argv[0] === "providers") {
+    const registry = new ProviderRegistry();
+    if (argv[1] === "refresh") {
+      const res = await registry.refreshModels(argv[2]);
+      console.log(`Discovered ${res.updated} models.`);
+      if (res.errors.length > 0) console.error(res.errors.join("\n"));
+      return;
+    }
+    for (const p of registry.getProviders()) {
+      const status = registry.isConfigured(p) ? "ready" : `needs ${p.apiKeyEnv ?? "key"}`;
+      console.log(`${p.id.padEnd(14)} ${p.baseUrl.padEnd(55)} [${status}]`);
+    }
+    return;
+  }
+
+  let prompt: string | undefined;
+  let outputFormat: "text" | "json" | "stream-json" = "text";
+  let continueLast = false;
+  let sessionId: string | undefined;
+  let providerOverride: string | undefined;
+  let modelOverride: string | undefined;
+  let permissionModeOverride: PermissionMode | undefined;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "-v" || arg === "--version") {
+      console.log(`forge v${VERSION}`);
+      return;
+    }
+    if (arg === "-h" || arg === "--help") {
+      printHelp();
+      return;
+    }
+    if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
+      prompt = argv[++i];
+    } else if (arg === "--output-format" && argv[i + 1]) {
+      const val = argv[++i]!;
+      if (val === "text" || val === "json" || val === "stream-json") outputFormat = val;
+    } else if (arg === "-c" || arg === "--continue") {
+      continueLast = true;
+    } else if (arg === "--session" && argv[i + 1]) {
+      sessionId = argv[++i];
+    } else if (arg === "--provider" && argv[i + 1]) {
+      providerOverride = argv[++i];
+    } else if ((arg === "-m" || arg === "--model") && argv[i + 1]) {
+      modelOverride = argv[++i];
+    } else if (arg === "--permission-mode" && argv[i + 1]) {
+      permissionModeOverride = argv[++i] as PermissionMode;
+    }
+  }
+
+  if (prompt) {
+    const code = await runHeadlessPrompt({
+      workspaceRoot,
+      prompt,
+      outputFormat,
+      providerOverride,
+      modelOverride,
+      permissionModeOverride,
+    });
+    process.exit(code);
+  }
+
+  await runInteractiveRepl({
+    workspaceRoot,
+    sessionId,
+    continueLast,
+    providerOverride,
+    modelOverride,
+    permissionModeOverride,
+  });
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});
