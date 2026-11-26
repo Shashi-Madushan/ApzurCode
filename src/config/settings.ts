@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import type { AgentConfig, PermissionMode } from "../core/types.ts";
+import type { AgentConfig, HooksConfig, McpServerConfig, PermissionMode } from "../core/types.ts";
 import { DEFAULT_LIMITS, mergeLimits, type PartialLimitsConfig } from "./limits.ts";
 import { getGlobalSettingsPath, getProjectSettingsPath } from "./paths.ts";
 
@@ -13,6 +13,9 @@ export interface PartialSettings {
     deny?: string[];
   };
   bash?: Partial<AgentConfig["bash"]>;
+  allowedDirs?: string[];
+  hooks?: Partial<HooksConfig>;
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 export function createDefaultConfig(workspaceRoot: string): AgentConfig {
@@ -45,6 +48,9 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       defaultTimeoutMs: limits.tools.bashDefaultTimeoutMs,
       maxOutputBytes: limits.tools.bashMaxOutputBytes,
     },
+    allowedDirs: [],
+    hooks: { preToolUse: [], postToolUse: [] },
+    mcpServers: {},
   };
 }
 
@@ -93,6 +99,12 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         defaultTimeoutMs: mergedLimits.tools.bashDefaultTimeoutMs,
         maxOutputBytes: mergedLimits.tools.bashMaxOutputBytes,
       },
+      allowedDirs: Array.from(new Set([...target.allowedDirs, ...(src.allowedDirs ?? [])])),
+      hooks: {
+        preToolUse: [...target.hooks.preToolUse, ...(src.hooks?.preToolUse ?? [])],
+        postToolUse: [...target.hooks.postToolUse, ...(src.hooks?.postToolUse ?? [])],
+      },
+      mcpServers: { ...target.mcpServers, ...(src.mcpServers ?? {}) },
     };
   };
 

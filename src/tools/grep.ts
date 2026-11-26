@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { createIgnoreMatcher } from "../config/ignore.ts";
+import { resolveWorkspacePath } from "./path-guard.ts";
+import { hasRipgrep, runRipgrep } from "./rg.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export const grepTool: ToolDefinition = {
@@ -28,14 +30,37 @@ export const grepTool: ToolDefinition = {
       return { ok: false, output: `Error: Invalid regex "${patternStr}": ${(err as Error).message}` };
     }
 
-    const target = args.path
-      ? isAbsolute(String(args.path))
-        ? String(args.path)
-        : resolve(ctx.cwd, String(args.path))
-      : ctx.cwd;
+    const guarded = resolveWorkspacePath(ctx, String(args.path ?? "."));
+    if (!guarded.ok) return { ok: false, output: guarded.error };
+    const target = guarded.path;
     const { grepDefaultLimit, grepMaxLimit, grepMaxFileBytes, grepMaxLineChars } = ctx.config.limits.tools;
     const limit = Math.max(1, Math.min(grepMaxLimit, Number(args.limit ?? grepDefaultLimit) || grepDefaultLimit));
     const matches: string[] = [];
+
+    if (hasRipgrep()) {
+      const rgArgs = [
+        "--line-number",
+        "--no-heading",
+        "--color=never",
+        "--with-filename",
+        "--max-columns",
+        String(grepMaxLineChars),
+        "--max-columns-preview",
+        "--max-filesize",
+        String(grepMaxFileBytes),
+        ...(args.case_insensitive ? ["-i"] : []),
+        "-e",
+        patternStr,
+        "--",
+        target,
+      ];
+      const rg = await runRipgrep(rgArgs, ctx.cwd, limit, ctx.signal);
+      if (!rg.failed) {
+        if (rg.lines.length === 0) return { ok: true, output: `No matches for /${patternStr}/ in ${target}.` };
+        const suffix = rg.truncated ? `\n... [Capped at ${limit} matches]` : "";
+        return { ok: true, output: rg.lines.join("\n") + suffix };
+      }
+    }
 
     const scanFile = (filePath: string) => {
       if (matches.length >= limit) return;

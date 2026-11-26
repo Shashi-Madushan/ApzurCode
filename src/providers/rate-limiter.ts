@@ -34,6 +34,14 @@ export class RateLimiter {
     }
   }
 
+  recordTokens(providerId: string, tokens: number): void {
+    if (tokens <= 0) return;
+    const now = Date.now();
+    const win = this.getWindow(providerId);
+    this.prune(win, now);
+    win.tokenEvents.push({ ts: now, tokens });
+  }
+
   markCooldown(providerId: string, durationMs: number): void {
     const win = this.getWindow(providerId);
     win.cooldownUntil = Math.max(win.cooldownUntil, Date.now() + durationMs);

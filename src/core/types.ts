@@ -78,4 +78,23 @@ export interface AgentConfig {
     defaultTimeoutMs: number;
     maxOutputBytes: number;
   };
+  allowedDirs: string[];
+  hooks: HooksConfig;
+  mcpServers: Record<string, McpServerConfig>;
+}
+
+export interface HookRule {
+  matcher: string;
+  command: string;
+}
+
+export interface HooksConfig {
+  preToolUse: HookRule[];
+  postToolUse: HookRule[];
+}
+
+export interface McpServerConfig {
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
 }

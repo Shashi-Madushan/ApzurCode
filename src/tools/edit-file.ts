@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { resolveWorkspacePath, recordFileState, staleFileError } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
 
-function buildSimpleDiff(filePath: string, oldText: string, newText: string): string {
+export function buildSimpleDiff(filePath: string, oldText: string, newText: string): string {
   const oldLines = oldText.split(/\r?\n/);
   const newLines = newText.split(/\r?\n/);
   const out: string[] = [`--- a/${filePath}`, `+++ b/${filePath}`];
@@ -82,10 +82,15 @@ export const editFileTool: ToolDefinition = {
       return { ok: false, output: "Error: old_string and new_string are identical." };
     }
 
-    const fullPath = isAbsolute(rawPath) ? rawPath : resolve(ctx.cwd, rawPath);
+    const guarded = resolveWorkspacePath(ctx, rawPath);
+    if (!guarded.ok) return { ok: false, output: guarded.error };
+    const fullPath = guarded.path;
     if (!existsSync(fullPath)) {
       return { ok: false, output: `Error: File not found: ${fullPath}` };
     }
+
+    const stale = staleFileError(ctx, fullPath);
+    if (stale) return { ok: false, output: stale };
 
     const original = readFileSync(fullPath, "utf8");
     let updated: string;
@@ -93,7 +98,7 @@ export const editFileTool: ToolDefinition = {
 
     const occurrences = original.split(oldString).length - 1;
     if (occurrences === 1) {
-      updated = original.replace(oldString, newString);
+      updated = original.replace(oldString, () => newString);
     } else if (occurrences > 1) {
       if (!replaceAll) {
         return {
@@ -121,6 +126,7 @@ export const editFileTool: ToolDefinition = {
     const tmpPath = `${fullPath}.forge-tmp-${process.pid}-${Date.now()}`;
     writeFileSync(tmpPath, updated, "utf8");
     renameSync(tmpPath, fullPath);
+    recordFileState(ctx, fullPath);
 
     const diff = buildSimpleDiff(rawPath, original, updated);
     return {

@@ -11,6 +11,12 @@ export interface LimitsConfig {
     maxOutputTokensPerTurn: number;
     /** Consecutive identical failing tool calls before injecting a corrective guard */
     identicalErrorGuardThreshold: number;
+    /** How deep subagents may nest (0 disables the `task` tool, 1 = children cannot spawn) */
+    maxSubAgentDepth: number;
+    /** Step budget for a spawned subagent's single run */
+    subAgentMaxSteps: number;
+    /** Concurrent subagent runs across the whole agent tree */
+    maxParallelSubAgents: number;
   };
   compaction: {
     /** Enable automatic context compaction */
@@ -115,6 +121,9 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     maxStepsPerTurn: 25,
     maxOutputTokensPerTurn: 8192,
     identicalErrorGuardThreshold: 3,
+    maxSubAgentDepth: 1,
+    subAgentMaxSteps: 20,
+    maxParallelSubAgents: 3,
   },
   compaction: {
     autoCompact: true,

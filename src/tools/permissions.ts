@@ -1,4 +1,5 @@
 import type { AgentConfig, PermissionMode } from "../core/types.ts";
+import { hasShellMeta, isSafeReadOnlyBash } from "./bash-policy.ts";
 
 export type PermissionDecision = "allow" | "deny" | "prompt";
 
@@ -13,7 +14,6 @@ export type PermissionPromptFn = (
   req: PermissionRequest
 ) => Promise<"once" | "session" | "deny">;
 
-const SAFE_READONLY_BASH = /^(ls|pwd|cat|head|tail|wc|which|git\s+(status|diff|log|branch|show)|rg|find|echo)\b/i;
 
 function matchGlob(pattern: string, input: string): boolean {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
@@ -26,12 +26,14 @@ export class PermissionEngine {
   private denyRules: string[];
   private sessionAllows = new Set<string>();
   private promptFn?: PermissionPromptFn;
+  private workspaceRoot: string;
 
   constructor(config: AgentConfig, promptFn?: PermissionPromptFn) {
     this.mode = config.permissionMode;
     this.allowRules = [...config.permissions.allow];
     this.denyRules = [...config.permissions.deny];
     this.promptFn = promptFn;
+    this.workspaceRoot = config.workspaceRoot;
   }
 
   getMode(): PermissionMode {
@@ -65,7 +67,10 @@ export class PermissionEngine {
     if (this.sessionAllows.has(req.ruleKey) || this.sessionAllows.has(req.toolName)) {
       return "allow";
     }
+    const chained = req.toolName === "bash" && Boolean(rawCommand && hasShellMeta(rawCommand));
     for (const rule of this.allowRules) {
+      // Never allow wildcard bash rules (e.g. bash(ls*)) to auto-approve chained/redirected commands
+      if (chained && rule.includes("*")) continue;
       if (matchGlob(rule, req.ruleKey)) return "allow";
     }
 
@@ -79,7 +84,7 @@ export class PermissionEngine {
 
     if (this.mode === "auto") {
       if (req.toolName !== "bash") return "allow";
-      if (rawCommand && SAFE_READONLY_BASH.test(rawCommand.trim())) {
+      if (isSafeReadOnlyBash(rawCommand, this.workspaceRoot)) {
         return "allow";
       }
       return "prompt";
@@ -89,7 +94,15 @@ export class PermissionEngine {
     return "prompt";
   }
 
-  async check(req: PermissionRequest, rawCommand?: string): Promise<{ allowed: boolean; reason?: string }> {
+  async check(
+    req: PermissionRequest,
+    rawCommand?: string,
+    signal?: AbortSignal
+  ): Promise<{ allowed: boolean; reason?: string }> {
+    if (signal?.aborted) {
+      return { allowed: false, reason: `Cancelled by user before approving ${req.summary}.` };
+    }
+
     const decision = this.evaluate(req, rawCommand);
     if (decision === "allow") return { allowed: true };
     if (decision === "deny") {
@@ -106,7 +119,42 @@ export class PermissionEngine {
       return { allowed: false, reason: `Permission required for ${req.summary} in non-interactive mode.` };
     }
 
-    const answer = await this.promptFn(req);
+    const answer = await new Promise<"once" | "session" | "deny" | "aborted">((resolve) => {
+      let settled = false;
+      const onAbort = () => {
+        if (!settled) {
+          settled = true;
+          resolve("aborted");
+        }
+      };
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      this.promptFn!(req).then(
+        (ans) => {
+          signal?.removeEventListener("abort", onAbort);
+          if (!settled) {
+            settled = true;
+            resolve(ans);
+          }
+        },
+        () => {
+          signal?.removeEventListener("abort", onAbort);
+          if (!settled) {
+            settled = true;
+            resolve("deny");
+          }
+        }
+      );
+    });
+
+    if (answer === "aborted") {
+      return { allowed: false, reason: `Cancelled by user while awaiting permission for ${req.summary}.` };
+    }
     if (answer === "session") {
       this.sessionAllows.add(req.ruleKey);
       return { allowed: true };

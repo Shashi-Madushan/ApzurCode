@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDefaultConfig } from "../../src/config/settings.ts";
 import { pruneMessagesDeterministically } from "../../src/context/pruner.ts";
-import { AgentLoop } from "../../src/core/agent-loop.ts";
+import { Agent } from "../../src/core/agent.ts";
 import { EventBus } from "../../src/core/events.ts";
 import type { ChatMessage } from "../../src/core/types.ts";
+import { RateLimiter } from "../../src/providers/rate-limiter.ts";
 import { ProviderRegistry } from "../../src/providers/registry.ts";
 import { ModelRouter } from "../../src/providers/router.ts";
 import { parseOpenAISSEStream, ThinkTagSplitter } from "../../src/providers/sse-parser.ts";
@@ -198,7 +199,7 @@ describe("Tier 1 Pruner & Session Tree", () => {
       );
       expect(memRes.ok).toBe(true);
 
-      const loop = new AgentLoop({ config, events, registry, router, tools, permissions, store, checkpoints });
+      const loop = new Agent({ config, events, registry, router, tools, permissions, store, checkpoints });
       const sys = loop.getSystemPrompt();
       expect(sys).toContain("Always use strict TypeScript.");
       expect(sys).toContain("Zero-dependency ANSI TUI");
@@ -208,7 +209,7 @@ describe("Tier 1 Pruner & Session Tree", () => {
   });
 });
 
-describe("End-to-End AgentLoop + 429 Failover Integration", () => {
+describe("End-to-End Agent + 429 Failover Integration", () => {
   test("fails over on HTTP 429 and executes tool call loop against mock OpenAI-compatible fetch", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "forge-e2e-"));
     process.env.FORGE_HOME = join(tmp, ".forge-home");
@@ -289,7 +290,7 @@ describe("End-to-End AgentLoop + 429 Failover Integration", () => {
       const checkpoints = new CheckpointManager(store.sessionId);
       const permissions = new PermissionEngine(config);
 
-      const loop = new AgentLoop(
+      const loop = new Agent(
         { config, events, registry, router, tools, permissions, store, checkpoints },
         { providerId: "mock-fail", modelId: "m1" }
       );
@@ -319,5 +320,57 @@ describe("End-to-End AgentLoop + 429 Failover Integration", () => {
       globalThis.fetch = originalFetch;
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Permission Engine, Abort & RateLimiter Audit", () => {
+  test("auto mode allows simple read-only bash but prompts on chained/redirected commands", () => {
+    const config = createDefaultConfig(tmpdir());
+    config.permissionMode = "auto";
+    const perms = new PermissionEngine(config);
+
+    expect(
+      perms.evaluate(
+        { toolName: "bash", mutating: true, summary: "bash(git status)", ruleKey: "bash(git status)" },
+        "git status"
+      )
+    ).toBe("allow");
+    expect(
+      perms.evaluate(
+        { toolName: "bash", mutating: true, summary: "bash(ls && touch x)", ruleKey: "bash(ls && touch x)" },
+        "ls && touch x"
+      )
+    ).toBe("prompt");
+    expect(
+      perms.evaluate(
+        { toolName: "bash", mutating: true, summary: "bash(echo hi > a.txt)", ruleKey: "bash(echo hi > a.txt)" },
+        "echo hi > a.txt"
+      )
+    ).toBe("prompt");
+  });
+
+  test("permission prompt unblocks immediately when AbortSignal fires", async () => {
+    const config = createDefaultConfig(tmpdir());
+    config.permissionMode = "manual";
+    const perms = new PermissionEngine(config, () => new Promise(() => {}));
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 15);
+
+    const res = await perms.check(
+      { toolName: "bash", mutating: true, summary: "bash(node deploy.js)", ruleKey: "bash(node deploy.js)" },
+      "node deploy.js",
+      ac.signal
+    );
+    expect(res.allowed).toBe(false);
+    expect(res.reason).toContain("Cancelled by user");
+  });
+
+  test("RateLimiter.recordTokens does not double-count RPM", () => {
+    const rl = new RateLimiter();
+    rl.recordRequest("prov");
+    rl.recordTokens("prov", 500);
+    expect(rl.isRateLimited("prov", { rpm: 2 }).limited).toBe(false);
+    rl.recordRequest("prov");
+    expect(rl.isRateLimited("prov", { rpm: 2 }).limited).toBe(true);
   });
 });

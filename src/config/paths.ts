@@ -19,6 +19,18 @@ export function getProjectSettingsPath(workspaceRoot: string): string {
   return join(resolve(workspaceRoot), ".forge", "settings.json");
 }
 
+export function getGlobalProfilesDir(): string {
+  return join(getForgeHome(), "agents");
+}
+
+export function getProjectProfilesDir(workspaceRoot: string): string {
+  return join(resolve(workspaceRoot), ".forge", "agents");
+}
+
+export function getGlobalCommandsDir(): string {
+  return join(getForgeHome(), "commands");
+}
+
 export function getProvidersConfigPath(): string {
   return join(getForgeHome(), "providers.json");
 }

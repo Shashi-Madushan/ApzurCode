@@ -1,12 +1,19 @@
 import type { ToolSchema } from "../providers/types.ts";
 import { bashTool } from "./bash.ts";
+import { runHooks } from "./hooks.ts";
+import { bashKillTool, bashOutputTool } from "./background.ts";
 import { editFileTool } from "./edit-file.ts";
 import { globTool } from "./glob.ts";
+import { askUserTool, exitPlanModeTool, todoWriteTool } from "./interaction.ts";
+import { listDirTool } from "./list-dir.ts";
+import { multiEditTool } from "./multi-edit.ts";
 import { grepTool } from "./grep.ts";
 import { memoryWriteTool } from "./memory-write.ts";
 import type { PermissionEngine } from "./permissions.ts";
 import { readFileTool } from "./read-file.ts";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./types.ts";
+import { taskTool } from "./task.ts";
+import { webFetchTool } from "./web-fetch.ts";
 import { writeFileTool } from "./write-file.ts";
 
 export class ToolRegistry {
@@ -21,13 +28,32 @@ export class ToolRegistry {
       grepTool,
       bashTool,
       memoryWriteTool,
+      multiEditTool,
+      listDirTool,
+      bashOutputTool,
+      bashKillTool,
+      todoWriteTool,
+      askUserTool,
+      exitPlanModeTool,
+      webFetchTool,
+      taskTool,
     ]) {
       this.register(tool);
     }
   }
 
+  scoped(filter: (tool: ToolDefinition) => boolean): ToolRegistry {
+    const child = new ToolRegistry();
+    child.tools = new Map(Array.from(this.tools).filter(([, t]) => filter(t)));
+    return child;
+  }
+
   register(tool: ToolDefinition): void {
     this.tools.set(tool.name, tool);
+  }
+
+  unregister(name: string): void {
+    this.tools.delete(name);
   }
 
   get(name: string): ToolDefinition | undefined {
@@ -65,7 +91,7 @@ export class ToolRegistry {
 
     const summary =
       name === "bash"
-        ? `bash(${String(parsedArgs.command ?? "").slice(0, 80)})`
+        ? `bash(${String(parsedArgs.command ?? "").slice(0, 240)})`
         : `${name}(${String(parsedArgs.path ?? parsedArgs.pattern ?? parsedArgs.section ?? "")})`;
 
     const ruleKey =
@@ -75,15 +101,24 @@ export class ToolRegistry {
 
     const perm = await permissions.check(
       { toolName: name, mutating: tool.mutating, summary, ruleKey },
-      name === "bash" ? String(parsedArgs.command ?? "") : undefined
+      name === "bash" ? String(parsedArgs.command ?? "") : undefined,
+      ctx.signal
     );
 
     if (!perm.allowed) {
       return { ok: false, output: perm.reason ?? `Permission denied for ${summary}.` };
     }
 
+    const hooks = ctx.config.hooks;
+    if (hooks?.preToolUse.length) {
+      const blocked = await runHooks(hooks.preToolUse, name, parsedArgs, ctx.cwd);
+      if (blocked) return { ok: false, output: `Blocked by preToolUse hook: ${blocked}` };
+    }
+
     try {
-      return await tool.execute(parsedArgs, ctx);
+      const result = await tool.execute(parsedArgs, ctx);
+      if (hooks?.postToolUse.length) await runHooks(hooks.postToolUse, name, parsedArgs, ctx.cwd, result.output);
+      return result;
     } catch (err) {
       return { ok: false, output: `Tool "${name}" threw an error: ${(err as Error).message}` };
     }

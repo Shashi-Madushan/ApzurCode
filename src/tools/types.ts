@@ -1,4 +1,4 @@
-import type { AgentConfig } from "../core/types.ts";
+import type { AgentConfig, PermissionMode } from "../core/types.ts";
 import type { CheckpointManager } from "./checkpoints.ts";
 
 export interface ToolResult {
@@ -18,6 +18,26 @@ export interface ToolExecutionContext {
   sessionNodeId: string;
   signal: AbortSignal;
   onOutputDelta?: (chunk: string) => void;
+  spawnSubAgent?: (req: SubAgentRequest) => Promise<SubAgentOutcome>;
+  askUser?: (question: string) => Promise<string>;
+  fileState?: Map<string, number>;
+  getPermissionMode?: () => PermissionMode;
+  setPermissionMode?: (mode: PermissionMode) => void;
+}
+
+export interface SubAgentRequest {
+  description: string;
+  prompt: string;
+  subagentType?: string;
+}
+
+export interface SubAgentOutcome {
+  ok: boolean;
+  finalText: string;
+  steps: number;
+  totalTokens: number;
+  aborted: boolean;
+  error?: string;
 }
 
 export interface ToolDefinition {

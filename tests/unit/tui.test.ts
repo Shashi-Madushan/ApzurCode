@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseRawInput } from "../../src/tui/keyparser.ts";
+import { compositeOverlay } from "../../src/tui/modals.ts";
 import { stripAnsi, visibleWidth, wrapLine } from "../../src/tui/screen.ts";
 import {
   expandFileMentions,
@@ -125,5 +126,23 @@ describe("PWD-Aware Suggestions & @Mentions", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Modal Overlay Rendering", () => {
+  test("renders permission dialog within terminal bounds on narrow and wide screens", () => {
+    const base = Array.from({ length: 24 }, () => "");
+    const frame = compositeOverlay(base, 56, 24, {
+      title: "Permission Required",
+      subtitle: "Tool: bash · Mode: manual",
+      lines: ["", "bash(npm test -- --watch)", "", " ❯ [y] Allow once", "   [a] Always this session", "   [n] Deny"],
+      footer: "←/→ or ↑/↓ + Enter · y / a / n · Esc",
+    });
+    expect(frame.length).toBe(24);
+    expect(frame.every((row) => visibleWidth(row) <= 56)).toBe(true);
+    const plain = stripAnsi(frame.join("\n"));
+    expect(plain).toContain("Permission Required");
+    expect(plain).toContain("[y] Allow once");
+    expect(plain).toContain("[n] Deny");
   });
 });

@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { startBackground } from "./background.ts";
+import { resolveWorkspacePath } from "./path-guard.ts";
+import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
 const CWD_SENTINEL = "__FORGE_CWD_SENTINEL__";
@@ -26,6 +28,10 @@ export const bashTool: ToolDefinition = {
       command: { type: "string", description: "Shell command to execute" },
       timeout_ms: { type: "integer", description: "Optional timeout in ms (default 120000)" },
       cwd: { type: "string", description: "Optional working directory override" },
+      run_in_background: {
+        type: "boolean",
+        description: "Start a long-running process (dev server, watcher) and return an id for bash_output / bash_kill",
+      },
     },
     required: ["command"],
   },
@@ -38,18 +44,21 @@ export const bashTool: ToolDefinition = {
       1000,
       Math.min(bashMaxTimeoutMs, Number(args.timeout_ms ?? bashDefaultTimeoutMs) || bashDefaultTimeoutMs)
     );
-    const runCwd = args.cwd
-      ? isAbsolute(String(args.cwd))
-        ? String(args.cwd)
-        : resolve(ctx.cwd, String(args.cwd))
-      : ctx.cwd;
+    const guardedCwd = resolveWorkspacePath(ctx, String(args.cwd ?? "."));
+    if (!guardedCwd.ok) return { ok: false, output: guardedCwd.error };
+    const runCwd = args.cwd ? guardedCwd.path : ctx.cwd;
+
+    if (args.run_in_background) {
+      const id = startBackground(command, runCwd);
+      return { ok: true, output: `Started background process ${id}. Use bash_output with id "${id}" to read output, bash_kill to stop it.` };
+    }
 
     const wrapped = `${command}\n__forge_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__forge_exit`;
 
     return new Promise((resolvePromise) => {
       const child = spawn("/bin/bash", ["-lc", wrapped], {
         cwd: runCwd,
-        env: process.env,
+        env: scrubbedEnv(),
         detached: true,
       });
 
@@ -100,7 +109,7 @@ export const bashTool: ToolDefinition = {
         if (sentinelIdx !== -1) {
           const after = combined.slice(sentinelIdx + CWD_SENTINEL.length).trim();
           const nextDir = after.split(/\r?\n/)[0]?.trim();
-          if (nextDir && existsSync(nextDir) && !args.cwd) {
+          if (nextDir && existsSync(nextDir) && !args.cwd && resolveWorkspacePath(ctx, nextDir).ok) {
             ctx.setCwd(nextDir);
           }
           combined = combined.slice(0, sentinelIdx).trimEnd();

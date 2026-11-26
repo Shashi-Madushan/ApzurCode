@@ -118,14 +118,15 @@ export function renderProviderManagerModal(
         detail: "Enter any custom base URL, headers & API key",
       },
     ];
-    if (state.submode.selectedIdx >= choices.length) {
-      state.submode.selectedIdx = Math.max(0, choices.length - 1);
+    const presetMode = state.submode;
+    if (presetMode.selectedIdx >= choices.length) {
+      presetMode.selectedIdx = Math.max(0, choices.length - 1);
     }
 
     const lines = [
       "",
       ...choices.map((c, idx) => {
-        const sel = idx === state.submode!.selectedIdx;
+        const sel = idx === presetMode.selectedIdx;
         const row = `${sel ? "▸ " : "  "}${c.label}  ${STYLE.dim}${c.detail}${STYLE.reset}`;
         return sel ? `${STYLE.bgSelect}${STYLE.bold}${row}${STYLE.reset}` : row;
       }),
@@ -141,8 +142,9 @@ export function renderProviderManagerModal(
 
   // Submode 3: Add / Edit Provider Form
   if (state.submode?.kind === "edit_form") {
-    const bodyLines = state.submode.fields.map((f, idx) => {
-      const isCur = idx === state.submode!.step;
+    const formMode = state.submode;
+    const bodyLines = formMode.fields.map((f, idx) => {
+      const isCur = idx === formMode.step;
       const valText = f.value
         ? f.mask
           ? "*".repeat(f.value.length)

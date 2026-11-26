@@ -3,7 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { BRAND } from "../config/branding.ts";
 import { loadAgentConfig } from "../config/settings.ts";
-import { AgentLoop } from "../core/agent-loop.ts";
+import { Agent } from "../core/agent.ts";
+import { expandCustomCommand, loadCustomCommands } from "../core/custom-commands.ts";
+import { connectMcpServers, type McpClient } from "../mcp/client.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
 import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
 import { ProviderRegistry } from "../providers/registry.ts";
@@ -174,10 +176,32 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     }, 16);
   };
 
+  const permissionQueue: Array<{ req: PermissionRequest; resolve: (ans: "once" | "session" | "deny") => void }> = [];
+
+  const showNextPermission = () => {
+    if (activeModal && activeModal.kind === "permission") return;
+    const next = permissionQueue.shift();
+    if (!next) return;
+    activeModal = { kind: "permission", req: next.req, selectedIdx: 0, resolve: next.resolve };
+    scheduleRender();
+  };
+
+  const cancelPendingPermissions = () => {
+    if (activeModal && activeModal.kind === "permission") {
+      const r = activeModal.resolve;
+      activeModal = null;
+      r("deny");
+    }
+    while (permissionQueue.length > 0) {
+      const queued = permissionQueue.shift()!;
+      queued.resolve("deny");
+    }
+  };
+
   const permissions = new PermissionEngine(config, (req) => {
     return new Promise((resolve) => {
-      activeModal = { kind: "permission", req, selectedIdx: 0, resolve };
-      scheduleRender();
+      permissionQueue.push({ req, resolve });
+      showNextPermission();
     });
   });
 
@@ -186,12 +210,33 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     modelId: opts.modelOverride ?? registry.getPrimaryRef().modelId,
   };
 
-  let agent = new AgentLoop(
-    { config, events, registry, router, tools, permissions, store, checkpoints },
-    initialRef
-  );
+  let pendingAnswer: ((answer: string) => void) | null = null;
+  const askUser = (question: string): Promise<string> =>
+    new Promise((resolve) => {
+      blocks.push({ kind: "system", text: `? ${question}\n(type your answer and press Enter)` });
+      pendingAnswer = resolve;
+      scheduleRender();
+    });
 
-  // Subscribe to AgentLoop events
+  const makeAgent = (ref?: ProviderModelRef): Agent =>
+    new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, askUser }, ref);
+
+  let agent = makeAgent(initialRef);
+  const subagentBlocks = new Map<string, { block: ChatBlock; label: string; tools: number }>();
+  let mcpClients: McpClient[] = [];
+  const customCommands = loadCustomCommands(opts.workspaceRoot);
+
+  if (Object.keys(config.mcpServers).length > 0) {
+    void connectMcpServers(config.mcpServers, opts.workspaceRoot).then((res) => {
+      mcpClients = res.clients;
+      for (const t of res.tools) tools.register(t);
+      const note = `MCP: ${res.tools.length} tool(s) from ${res.clients.length} server(s)${res.errors.length ? `; failed: ${res.errors.join("; ")}` : ""}`;
+      blocks.push({ kind: "system", text: note });
+      scheduleRender();
+    });
+  }
+
+  // Subscribe to Agent events
   events.subscribe((ev: AgentEvent) => {
     switch (ev.type) {
       case "turn_start":
@@ -236,7 +281,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         break;
       }
       case "tool_call_end": {
-        const toolBlock = [...blocks].reverse().find((b) => b.kind === "tool" && b.toolCallId === ev.toolCallId);
+        const toolBlock = [...blocks].reverse().find((b) => b.kind === "tool" && b.toolCallId === ev.toolCall.id);
         if (toolBlock) {
           toolBlock.running = false;
           toolBlock.ok = ev.ok;
@@ -262,6 +307,36 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           text: `Context compacted: ${formatTokenCount(ev.preTokens)} → ${formatTokenCount(ev.postTokens)} tokens.`,
         });
         break;
+      case "subagent_queued":
+      case "subagent_start": {
+        const label = ev.type === "subagent_start" ? `${ev.name} (${ev.subagentType}): ${ev.description}` : ev.name;
+        const block: ChatBlock = { kind: "system", text: `▸ ${label} · ${ev.type === "subagent_start" ? "running" : "queued"}` };
+        const existing = subagentBlocks.get(ev.id);
+        if (existing) {
+          existing.label = label;
+          existing.block.text = block.text;
+        } else {
+          subagentBlocks.set(ev.id, { block, label, tools: 0 });
+          blocks.push(block);
+        }
+        break;
+      }
+      case "subagent_progress": {
+        const entry = subagentBlocks.get(ev.id);
+        if (entry) {
+          entry.tools++;
+          entry.block.text = `▸ ${entry.label} · ${entry.tools} tool call(s) · ${ev.message}`;
+        }
+        break;
+      }
+      case "subagent_end": {
+        const entry = subagentBlocks.get(ev.id);
+        if (entry) {
+          entry.block.text = `${ev.ok ? "✓" : "✗"} ${entry.label} · ${ev.steps} steps · ${formatTokenCount(ev.totalTokens)} tokens`;
+          subagentBlocks.delete(ev.id);
+        }
+        break;
+      }
       case "failover":
         blocks.push({
           kind: "system",
@@ -276,8 +351,10 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         break;
       case "turn_end": {
         isStreaming = false;
-        const last = blocks[blocks.length - 1];
-        if (last && last.kind === "assistant") last.running = false;
+        pendingAnswer = null;
+        for (const b of blocks) {
+          if (b.running) b.running = false;
+        }
         if (ev.aborted) blocks.push({ kind: "system", text: "[Turn cancelled by user]" });
         break;
       }
@@ -386,6 +463,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       onAction: (val) => {
         const nodeId = String(val);
         store.setLeafId(nodeId);
+        agent.resetContextMetrics();
         blocks.push({ kind: "system", text: `Switched session HEAD to node ${nodeId}.` });
         activeModal = null;
       },
@@ -555,10 +633,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     if (cmd === "/fork") {
       store = store.forkToNewSession(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
-      agent = new AgentLoop(
-        { config, events, registry, router, tools, permissions, store, checkpoints },
-        agent.getActiveModelRef()
-      );
+      agent = makeAgent(agent.getActiveModelRef());
       blocks.push({ kind: "system", text: `Forked into new session: ${store.sessionId}` });
       return false;
     }
@@ -594,12 +669,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     if (cmd === "/clear") {
       store = new SessionStore(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
-      agent = new AgentLoop(
-        { config, events, registry, router, tools, permissions, store, checkpoints },
-        agent.getActiveModelRef()
-      );
+      agent = makeAgent(agent.getActiveModelRef());
       blocks = [{ kind: "system", text: `Started fresh session ${store.sessionId}.` }];
       scrollOffset = 0;
+      return false;
+    }
+    if (cmd === "/agents") {
+      const lines = agent.getProfiles().filter((p) => p.name !== "main").map((p) => `${p.name.padEnd(14)} ${p.description}`);
+      const custom = Array.from(customCommands.keys()).map((n) => `/${n}`).join(" ") || "(none)";
+      blocks.push({ kind: "system", text: `Subagent profiles (used by the task tool):\n${lines.join("\n")}\nCustom commands: ${custom}` });
       return false;
     }
     if (cmd === "/help") {
@@ -608,7 +686,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         text: [
           "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll) · Alt+Enter (newline)",
           "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
-          "Commands: /model  /provider  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /clear  /exit",
+          "Commands: /model  /provider  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
         ].join("\n"),
       });
       return false;
@@ -895,6 +973,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         const maxRows = Math.max(5, rows - 12);
         const start = Math.max(0, activeModal.selectedIdx - Math.floor(maxRows / 2));
         const slice = filtered.slice(start, start + maxRows);
+        const pickerSelectedIdx = activeModal.selectedIdx;
 
         const bodyLines: string[] = [
           `${STYLE.yellow}Search:${STYLE.reset} ${activeModal.query}${STYLE.dim}▌${STYLE.reset}`,
@@ -902,7 +981,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           ...(slice.length === 0
             ? [`${STYLE.dim}(no matching items)${STYLE.reset}`]
             : slice.map((it, i) => {
-                const isSel = start + i === activeModal.selectedIdx;
+                const isSel = start + i === pickerSelectedIdx;
                 const line = `${isSel ? "❯ " : "  "}${it.label} ${STYLE.dim}${it.detail}${STYLE.reset}`;
                 return isSel ? `${STYLE.bgSelect}${STYLE.bold}${line}${STYLE.reset}` : line;
               })),
@@ -916,27 +995,37 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
       } else if (activeModal.kind === "permission") {
+        const modalBoxW = Math.max(24, Math.min(cols - 4, Math.max(54, Math.floor(cols * 0.82))));
+        const modalInnerW = Math.max(16, modalBoxW - 4);
         const permChoices = [
           { key: "y", label: "[y] Allow once", color: STYLE.green },
           { key: "a", label: "[a] Always this session", color: STYLE.cyan },
           { key: "n", label: "[n] Deny", color: STYLE.red },
         ];
-        const choiceRow = permChoices
-          .map((c, idx) =>
-            idx === activeModal.selectedIdx
-              ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
-              : `  ${c.color}${c.label}${STYLE.reset}`
-          )
-          .join("   ");
+        const permSelectedIdx = activeModal.selectedIdx;
+        const summaryLines = wrapLine(activeModal.req.summary, modalInnerW).map(
+          (line) => `${STYLE.bold}${line}${STYLE.reset}`
+        );
+        const choiceLines =
+          modalInnerW >= 66
+            ? [
+                permChoices
+                  .map((c, idx) =>
+                    idx === permSelectedIdx
+                      ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
+                      : `  ${c.color}${c.label}${STYLE.reset}`
+                  )
+                  .join("   "),
+              ]
+            : permChoices.map((c, idx) =>
+                idx === permSelectedIdx
+                  ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
+                  : `   ${c.color}${c.label}${STYLE.reset}`
+              );
         const box: OverlayBox = {
           title: "Permission Required",
           subtitle: `Tool: ${activeModal.req.toolName} · Mode: ${permissions.getMode()}`,
-          lines: [
-            "",
-            `${STYLE.bold}${activeModal.req.summary}${STYLE.reset}`,
-            "",
-            choiceRow,
-          ],
+          lines: ["", ...summaryLines, "", ...choiceLines],
           footer: "←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny",
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
@@ -954,7 +1043,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         const maxRows = Math.max(5, rows - 13);
         const start = Math.max(0, activeModal.selectedIdx - Math.floor(maxRows / 2));
         const slice = filtered.slice(start, start + maxRows);
-        const markedCount = activeModal.markedIds.size;
+        const markedIds = activeModal.markedIds;
+        const sessionSelectedIdx = activeModal.selectedIdx;
+        const markedCount = markedIds.size;
 
         const bodyLines: string[] = [
           `${STYLE.yellow}Filter:${STYLE.reset} ${activeModal.query}${STYLE.dim}▌${STYLE.reset}` +
@@ -963,8 +1054,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           ...(slice.length === 0
             ? [`${STYLE.dim}(no saved sessions found)${STYLE.reset}`]
             : slice.map((s, i) => {
-                const isSel = start + i === activeModal.selectedIdx;
-                const isMarked = activeModal.markedIds.has(s.sessionId);
+                const isSel = start + i === sessionSelectedIdx;
+                const isMarked = markedIds.has(s.sessionId);
                 const isCur = s.sessionId === store.sessionId;
                 const check = isMarked ? `${STYLE.red}[x]${STYLE.reset}` : `${STYLE.dim}[ ]${STYLE.reset}`;
                 const curTag = isCur ? ` ${STYLE.green}(current)${STYLE.reset}` : "";
@@ -1008,6 +1099,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       clearInterval(spinnerTimer);
       process.stdin.removeListener("data", onStdin);
       process.stdout.removeListener("resize", onResize);
+      for (const c of mcpClients) c.stop();
       screen.exit();
       console.log(`Session saved: ${store.sessionId}`);
       resolveExit();
@@ -1021,27 +1113,24 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
       if (activeModal.kind === "permission") {
         const outcomes: Array<"once" | "session" | "deny"> = ["once", "session", "deny"];
+        const settlePermission = (choice: "once" | "session" | "deny") => {
+          const r = activeModal && activeModal.kind === "permission" ? activeModal.resolve : null;
+          activeModal = null;
+          r?.(choice);
+          showNextPermission();
+        };
         if (ev.type === "left" || ev.type === "up" || (ev.type === "tab" && ev.shift)) {
           activeModal.selectedIdx = (activeModal.selectedIdx + 2) % 3;
         } else if (ev.type === "right" || ev.type === "down" || ev.type === "tab") {
           activeModal.selectedIdx = (activeModal.selectedIdx + 1) % 3;
         } else if (ev.type === "enter") {
-          const r = activeModal.resolve;
-          const choice = outcomes[activeModal.selectedIdx] ?? "deny";
-          activeModal = null;
-          r(choice);
+          settlePermission(outcomes[activeModal.selectedIdx] ?? "deny");
         } else if (ev.type === "escape" || (ev.type === "char" && (ev.text.toLowerCase() === "n" || ev.text === "3"))) {
-          const r = activeModal.resolve;
-          activeModal = null;
-          r("deny");
+          settlePermission("deny");
         } else if (ev.type === "char" && (ev.text.toLowerCase() === "y" || ev.text === "1")) {
-          const r = activeModal.resolve;
-          activeModal = null;
-          r("once");
+          settlePermission("once");
         } else if (ev.type === "char" && (ev.text.toLowerCase() === "a" || ev.text === "2")) {
-          const r = activeModal.resolve;
-          activeModal = null;
-          r("session");
+          settlePermission("session");
         }
         scheduleRender();
         return;
@@ -1066,10 +1155,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             if (res.deleted.includes(store.sessionId)) {
               store = new SessionStore(opts.workspaceRoot);
               checkpoints = new CheckpointManager(store.sessionId);
-              agent = new AgentLoop(
-                { config, events, registry, router, tools, permissions, store, checkpoints },
-                agent.getActiveModelRef()
-              );
+              agent = makeAgent(agent.getActiveModelRef());
               blocks = [{ kind: "system", text: `Active session deleted. Started fresh session ${store.sessionId}.` }];
             } else if (res.deleted.length > 0) {
               blocks.push({ kind: "system", text: `Deleted ${res.deleted.length} session(s) from history.` });
@@ -1098,7 +1184,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           }
         } else if (ev.type === "char" && ev.text === "a" && activeModal.query.length === 0) {
           const selectable = filtered.filter((s) => s.sessionId !== store.sessionId);
-          const allMarked = selectable.length > 0 && selectable.every((s) => activeModal.markedIds.has(s.sessionId));
+          const markedSet = activeModal.markedIds;
+          const allMarked = selectable.length > 0 && selectable.every((s) => markedSet.has(s.sessionId));
           if (allMarked) {
             for (const s of selectable) activeModal.markedIds.delete(s.sessionId);
           } else {
@@ -1116,10 +1203,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           if (picked) {
             store = new SessionStore(opts.workspaceRoot, picked.sessionId);
             checkpoints = new CheckpointManager(store.sessionId);
-            agent = new AgentLoop(
-              { config, events, registry, router, tools, permissions, store, checkpoints },
-              agent.getActiveModelRef()
-            );
+            agent = makeAgent(agent.getActiveModelRef());
             blocks = replaySessionBlocks(store);
             scrollOffset = 0;
             activeModal = null;
@@ -1197,6 +1281,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       promptHistory.push(raw);
       historyIdx = -1;
 
+      if (pendingAnswer) {
+        const answer = pendingAnswer;
+        pendingAnswer = null;
+        blocks.push({ kind: "user", text: raw });
+        answer(raw);
+        scheduleRender();
+        return;
+      }
+
       if (isStreaming) {
         agent.queueSteering(raw);
         blocks.push({ kind: "user", text: `[steering] ${raw}` });
@@ -1204,7 +1297,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      if (raw.startsWith("/")) {
+      const customPrompt = raw.startsWith("/") ? expandCustomCommand(raw, customCommands) : null;
+      if (customPrompt === null && raw.startsWith("/")) {
         const shouldExit = await handleSlashCommand(raw);
         if (shouldExit) {
           shutdown();
@@ -1215,7 +1309,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       }
 
       // Expand PWD-aware @file / @folder mentions
-      const { expandedPrompt, attachedPaths } = expandFileMentions(raw, agent.getCwd());
+      const { expandedPrompt, attachedPaths } = expandFileMentions(customPrompt ?? raw, agent.getCwd());
       blocks.push({ kind: "user", text: raw });
       if (attachedPaths.length > 0) {
         blocks.push({
@@ -1228,6 +1322,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       // Run agent turn asynchronously so keyboard stays responsive (Esc / steering / scroll)
       agent.runTurn(expandedPrompt).catch((err) => {
         isStreaming = false;
+        for (const b of blocks) {
+          if (b.running) b.running = false;
+        }
         blocks.push({ kind: "error", text: (err as Error).message });
         scheduleRender();
       });
@@ -1238,7 +1335,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       for (const ev of keyEvents) {
         if (ev.type === "ctrl" && ev.key === "c") {
           if (isStreaming) {
+            cancelPendingPermissions();
             agent.abort();
+            scheduleRender();
           } else {
             shutdown();
             return;

@@ -91,7 +91,7 @@ export class ModelRouter {
           this.rateLimiter.recordRequest(ref.providerId);
           for await (const event of client.streamChat({ ...request, model: ref.modelId }, signal)) {
             if (event.type === "usage") {
-              this.rateLimiter.recordRequest(
+              this.rateLimiter.recordTokens(
                 ref.providerId,
                 event.usage.promptTokens + event.usage.completionTokens
               );

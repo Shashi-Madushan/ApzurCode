@@ -29,8 +29,9 @@ export const memoryWriteTool: ToolDefinition = {
     const heading = `## ${section}`;
 
     let updated: string;
-    if (existing.includes(heading)) {
-      updated = existing.replace(heading, `${heading}\n${content}`);
+    const headingRe = new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "m");
+    if (headingRe.test(existing)) {
+      updated = existing.replace(headingRe, () => `${heading}\n${content}`);
     } else {
       updated = `${existing.trimEnd()}\n\n${heading}\n${content}\n`;
     }

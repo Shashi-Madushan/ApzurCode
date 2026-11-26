@@ -6,6 +6,14 @@ import type { PermissionMode } from "../src/core/types.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { runTuiApp } from "../src/tui/app.ts";
 
+const PERMISSION_MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 function printHelp(): void {
   console.log(`${BRAND.displayName} v${BRAND.version} — Local-first multi-provider CLI coding agent
 
@@ -22,6 +30,9 @@ Options:
   --provider <id>               Override LLM provider (e.g. gemini, groq, openrouter, ollama)
   -m, --model <id>              Override model ID
   --permission-mode <mode>      plan | manual | accept-edits | auto
+  --allow <rule>                Extra allow rule for -p mode, e.g. "bash(npm test*)" (repeatable)
+  --max-steps <n>               Step budget for -p mode
+  (-p reads the prompt from stdin when piped and no text is given)
   -v, --version                 Print version
   -h, --help                    Show help
 `);
@@ -47,12 +58,15 @@ async function main(): Promise<void> {
   }
 
   let prompt: string | undefined;
+  let promptRequested = false;
   let outputFormat: "text" | "json" | "stream-json" = "text";
   let continueLast = false;
   let sessionId: string | undefined;
   let providerOverride: string | undefined;
   let modelOverride: string | undefined;
   let permissionModeOverride: PermissionMode | undefined;
+  const allowRules: string[] = [];
+  let maxSteps: number | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -64,8 +78,9 @@ async function main(): Promise<void> {
       printHelp();
       return;
     }
-    if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
-      prompt = argv[++i];
+    if (arg === "-p" || arg === "--prompt") {
+      promptRequested = true;
+      if (argv[i + 1] && !argv[i + 1]!.startsWith("--")) prompt = argv[++i];
     } else if (arg === "--output-format" && argv[i + 1]) {
       const val = argv[++i]!;
       if (val === "text" || val === "json" || val === "stream-json") outputFormat = val;
@@ -78,8 +93,28 @@ async function main(): Promise<void> {
     } else if ((arg === "-m" || arg === "--model") && argv[i + 1]) {
       modelOverride = argv[++i];
     } else if (arg === "--permission-mode" && argv[i + 1]) {
-      permissionModeOverride = argv[++i] as PermissionMode;
+      const mode = argv[++i]!;
+      if (!PERMISSION_MODES.includes(mode as PermissionMode)) {
+        console.error(`Invalid --permission-mode "${mode}". Use: ${PERMISSION_MODES.join(" | ")}`);
+        process.exit(2);
+      }
+      permissionModeOverride = mode as PermissionMode;
+    } else if (arg === "--allow" && argv[i + 1]) {
+      allowRules.push(argv[++i]!);
+    } else if (arg === "--max-steps" && argv[i + 1]) {
+      const n = Number(argv[++i]);
+      if (Number.isInteger(n) && n > 0) maxSteps = n;
     }
+  }
+
+  if (promptRequested && !process.stdin.isTTY) {
+    const piped = (await readStdin()).trim();
+    if (piped) prompt = prompt ? `${prompt}\n\n${piped}` : piped;
+  }
+
+  if (promptRequested && !prompt) {
+    console.error("No prompt given. Pass -p \"<prompt>\" or pipe text on stdin.");
+    process.exit(2);
   }
 
   if (prompt) {
@@ -90,6 +125,10 @@ async function main(): Promise<void> {
       providerOverride,
       modelOverride,
       permissionModeOverride,
+      sessionId,
+      continueLast,
+      allowRules,
+      maxSteps,
     });
     process.exit(code);
   }

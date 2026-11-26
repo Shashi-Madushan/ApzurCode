@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { createIgnoreMatcher } from "../config/ignore.ts";
+import { resolveWorkspacePath } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
 
 function globToRegex(pattern: string): RegExp {
@@ -48,11 +49,9 @@ export const globTool: ToolDefinition = {
     const pattern = String(args.pattern ?? "");
     if (!pattern) return { ok: false, output: "Error: pattern is required." };
 
-    const searchRoot = args.cwd
-      ? isAbsolute(String(args.cwd))
-        ? String(args.cwd)
-        : resolve(ctx.cwd, String(args.cwd))
-      : ctx.cwd;
+    const guarded = resolveWorkspacePath(ctx, String(args.cwd ?? "."));
+    if (!guarded.ok) return { ok: false, output: guarded.error };
+    const searchRoot = guarded.path;
     const { globDefaultLimit, globMaxLimit } = ctx.config.limits.tools;
     const limit = Math.max(1, Math.min(globMaxLimit, Number(args.limit ?? globDefaultLimit) || globDefaultLimit));
     const re = globToRegex(pattern);

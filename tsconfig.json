@@ -10,7 +10,8 @@
     "noUncheckedIndexedAccess": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "types": ["node", "bun-types"]
   },
   "include": ["bin/**/*.ts", "src/**/*.ts", "tests/**/*.ts"]
 }

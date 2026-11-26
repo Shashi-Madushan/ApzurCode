@@ -14,6 +14,10 @@ export type AgentEvent =
   | { type: "info"; message: string }
   | { type: "warning"; message: string }
   | { type: "error"; message: string }
+  | { type: "subagent_start"; id: string; name: string; subagentType: string; description: string }
+  | { type: "subagent_progress"; id: string; name: string; message: string }
+  | { type: "subagent_queued"; id: string; name: string }
+  | { type: "subagent_end"; id: string; name: string; ok: boolean; steps: number; totalTokens: number }
   | { type: "turn_end"; steps: number; aborted?: boolean };
 
 export type EventListener = (event: AgentEvent) => void;
@@ -30,7 +34,11 @@ export class EventBus {
 
   emit(event: AgentEvent): void {
     for (const listener of this.listeners) {
-      listener(event);
+      try {
+        listener(event);
+      } catch {
+        continue;
+      }
     }
   }
 }

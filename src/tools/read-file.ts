@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { resolveWorkspacePath, recordFileState } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
 
 function isLikelyBinary(buf: Buffer): boolean {
@@ -28,7 +28,9 @@ export const readFileTool: ToolDefinition = {
     const rawPath = String(args.path ?? "");
     if (!rawPath) return { ok: false, output: "Error: path is required." };
 
-    const fullPath = isAbsolute(rawPath) ? rawPath : resolve(ctx.cwd, rawPath);
+    const guarded = resolveWorkspacePath(ctx, rawPath);
+    if (!guarded.ok) return { ok: false, output: guarded.error };
+    const fullPath = guarded.path;
     if (!existsSync(fullPath)) {
       return { ok: false, output: `Error: File not found: ${fullPath}` };
     }
@@ -43,6 +45,7 @@ export const readFileTool: ToolDefinition = {
       return { ok: false, output: `Error: Binary file detected (${stat.size} bytes): ${fullPath}` };
     }
 
+    recordFileState(ctx, fullPath);
     const text = buf.toString("utf8");
     const lines = text.split(/\r?\n/);
     const { readFileDefaultLines, readFileMaxLines, readFileMaxLineChars } = ctx.config.limits.tools;

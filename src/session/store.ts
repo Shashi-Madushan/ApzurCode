@@ -25,12 +25,15 @@ export class SessionStore {
   private orderedIds: string[] = [];
   private leafId: string | null = null;
 
-  constructor(workspaceRoot: string, sessionId?: string) {
+  private persist: boolean;
+
+  constructor(workspaceRoot: string, sessionId?: string, opts: { persist?: boolean } = {}) {
+    this.persist = opts.persist !== false;
     const dir = getSessionsDir(workspaceRoot);
-    ensureDir(dir);
+    if (this.persist) ensureDir(dir);
     this.sessionId = sessionId ?? generateId("sess");
     this.filePath = join(dir, `${this.sessionId}.jsonl`);
-    if (existsSync(this.filePath)) {
+    if (this.persist && existsSync(this.filePath)) {
       this.loadFromDisk();
     } else {
       this.append("session_meta", {
@@ -68,7 +71,7 @@ export class SessionStore {
       payload,
       ...(usage ? { usage } : {}),
     };
-    appendFileSync(this.filePath, JSON.stringify(entry) + "\n", "utf8");
+    if (this.persist) appendFileSync(this.filePath, JSON.stringify(entry) + "\n", "utf8");
     this.entries.set(entry.id, entry);
     this.orderedIds.push(entry.id);
     this.leafId = entry.id;
