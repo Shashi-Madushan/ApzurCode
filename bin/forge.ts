@@ -1,19 +1,20 @@
 #!/usr/bin/env bun
 import { resolve } from "node:path";
 import { runHeadlessPrompt, runInteractiveRepl } from "../src/cli/repl.ts";
+import { BRAND } from "../src/config/branding.ts";
 import type { PermissionMode } from "../src/core/types.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { runTuiApp } from "../src/tui/app.ts";
 
-const VERSION = "0.2.0";
+const VERSION = BRAND.version;
 
 function printHelp(): void {
-  console.log(`forge v${VERSION} — Local-first multi-provider CLI coding agent (Full-Screen TUI)
+  console.log(`${BRAND.displayName} v${VERSION} — Local-first multi-provider CLI coding agent (Full-Screen TUI)
 
 Usage:
-  forge [options]
-  forge -p "<prompt>" [--output-format text|json|stream-json]
-  forge providers [list|refresh]
+  ${BRAND.commandName} [options]
+  ${BRAND.commandName} -p "<prompt>" [--output-format text|json|stream-json]
+  ${BRAND.commandName} providers [list|refresh]
 
 Options:
   -p, --prompt <text>           Run a single non-interactive prompt

@@ -11,17 +11,25 @@ import {
 } from "../../src/tui/suggestions.ts";
 
 describe("TUI Keyparser", () => {
-  test("parses Shift+Tab, Escape, Ctrl hotkeys, arrows, and SGR mouse wheel", () => {
+  test("parses Shift+Tab, Escape, Enter variants (CR, LF, CRLF, CSI-u), Ctrl hotkeys, arrows, and SGR mouse wheel", () => {
     expect(parseRawInput(Buffer.from("\x1b[Z"))).toEqual([{ type: "tab", shift: true }]);
     expect(parseRawInput(Buffer.from("\x1b"))).toEqual([{ type: "escape" }]);
-    expect(parseRawInput(Buffer.from("\x0d"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\x1b[27u"))).toEqual([{ type: "escape" }]);
+    expect(parseRawInput(Buffer.from("\r"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\n"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\r\n"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\x1b[13u"))).toEqual([{ type: "enter" }]);
+    expect(parseRawInput(Buffer.from("\x1b[13;2u"))).toEqual([{ type: "enter", shift: true }]);
     expect(parseRawInput(Buffer.from("\x0f"))).toEqual([{ type: "ctrl", key: "o" }]);
     expect(parseRawInput(Buffer.from("\x1b[<64;10;5M"))).toEqual([{ type: "wheel", direction: "up" }]);
     expect(parseRawInput(Buffer.from("\x1b[<65;10;5M"))).toEqual([{ type: "wheel", direction: "down" }]);
   });
 });
 
-describe("TUI Screen Helpers", () => {
+import { BRAND } from "../../src/config/branding.ts";
+import { renderBrandLogo, renderTopHeader } from "../../src/tui/header.ts";
+
+describe("TUI Screen & Header Helpers", () => {
   test("measures visible width ignoring ANSI codes and wraps cleanly", () => {
     const styled = "\x1b[36mhello\x1b[0m world";
     expect(stripAnsi(styled)).toBe("hello world");
@@ -29,6 +37,40 @@ describe("TUI Screen Helpers", () => {
     const wrapped = wrapLine("one two three four five", 10);
     expect(wrapped.length).toBeGreaterThanOrEqual(2);
     expect(wrapped.every((l) => visibleWidth(l) <= 10)).toBe(true);
+  });
+
+  test("renders 5-row brand pixel logo and 3-column header fitting wide, medium, and compact windows", () => {
+    const logo = renderBrandLogo(BRAND);
+    expect(logo.length).toBe(5);
+    expect(logo.every((row) => visibleWidth(row) === 10)).toBe(true);
+
+    const base = {
+      brand: BRAND,
+      modelRef: { providerId: "gemini", modelId: "gemini-2.5-flash-lite" },
+      modelDisplayName: "Gemini 2.5 Flash-Lite",
+      compactionRef: { providerId: "groq", modelId: "qwen/qwen3.8-27b" },
+      isFree: true,
+      isLocal: false,
+      mode: "accept-edits" as const,
+      contextTokens: 173,
+      contextWindow: 1_000_000,
+      contextRatio: 0.00017,
+      cwdShort: "~/Projects/cli-agent",
+      gitBranch: "main",
+      sessionId: "sess_mwsk4no",
+      readyProvidersCount: 3,
+      hasAgentsMd: true,
+    };
+
+    const wide = renderTopHeader({ ...base, cols: 110, rows: 30 });
+    expect(wide.length).toBe(7);
+    expect(wide.every((l) => visibleWidth(l) <= 110)).toBe(true);
+    expect(stripAnsi(wide.join("\n"))).toContain("│");
+    expect(stripAnsi(wide.join("\n"))).toContain(BRAND.displayName);
+
+    const compact = renderTopHeader({ ...base, cols: 50, rows: 14 });
+    expect(compact.length).toBe(3);
+    expect(compact.every((l) => visibleWidth(l) <= 50)).toBe(true);
   });
 });
 

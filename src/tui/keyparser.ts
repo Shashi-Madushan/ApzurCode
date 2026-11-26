@@ -19,7 +19,8 @@ export type KeyEvent =
 
 /**
  * Parses raw terminal stdin buffers into structured KeyEvents,
- * including Shift+Tab, arrows, PgUp/PgDn, Ctrl hotkeys, SGR mouse wheel, and bracketed paste.
+ * supporting standard ANSI/VT100, macOS terminals, CSI-u (Kitty/Ghostty/iTerm2/Warp),
+ * Shift+Tab, arrows, PgUp/PgDn, Ctrl hotkeys, SGR mouse wheel, and bracketed paste.
  */
 export function parseRawInput(buf: Buffer): KeyEvent[] {
   const str = buf.toString("utf8");
@@ -49,27 +50,67 @@ export function parseRawInput(buf: Buffer): KeyEvent[] {
   while (i < str.length) {
     const slice = str.slice(i);
 
+    // Handle CRLF as a single Enter
+    if (slice.startsWith("\r\n")) {
+      events.push({ type: "enter" });
+      i += 2;
+      continue;
+    }
+
+    // CSI-u keys (Kitty / Ghostty / iTerm2 / Warp)
+    if (slice.startsWith("\x1b[13;2u")) {
+      events.push({ type: "enter", shift: true });
+      i += 7;
+      continue;
+    }
+    if (slice.startsWith("\x1b[13u")) {
+      events.push({ type: "enter" });
+      i += 5;
+      continue;
+    }
+    if (slice.startsWith("\x1b[27u")) {
+      events.push({ type: "escape" });
+      i += 5;
+      continue;
+    }
+    if (slice.startsWith("\x1b[9;2u")) {
+      events.push({ type: "tab", shift: true });
+      i += 6;
+      continue;
+    }
+    if (slice.startsWith("\x1b[9u")) {
+      events.push({ type: "tab" });
+      i += 4;
+      continue;
+    }
+    if (slice.startsWith("\x1b[127u")) {
+      events.push({ type: "backspace" });
+      i += 6;
+      continue;
+    }
+
+    // Standard ANSI sequences
     if (slice.startsWith("\x1b[Z")) {
       events.push({ type: "tab", shift: true });
       i += 3;
       continue;
     }
-    if (slice.startsWith("\x1b[A")) {
+    if (slice.startsWith("\x1b[A") || slice.startsWith("\x1bOA")) {
       events.push({ type: "up" });
       i += 3;
       continue;
     }
-    if (slice.startsWith("\x1b[B")) {
+    if (slice.startsWith("\x1b[B") || slice.startsWith("\x1bOB")) {
       events.push({ type: "down" });
       i += 3;
       continue;
     }
-    if (slice.startsWith("\x1b[C")) {
+    if (slice.startsWith("\x1b[C") || slice.startsWith("\x1bOC")) {
       events.push({ type: "right" });
       i += 3;
       continue;
     }
-    if (slice.startsWith("\x1b[D")) {
+    if (slice.startsWith("\x1b[D") || slice.startsWith("\x1bOD")) {
       events.push({ type: "left" });
       i += 3;
       continue;
@@ -99,15 +140,10 @@ export function parseRawInput(buf: Buffer): KeyEvent[] {
       i += 3;
       continue;
     }
-    // Alt+Enter or Shift+Enter (CSI u)
+    // Alt+Enter inserts newline
     if (slice.startsWith("\x1b\r") || slice.startsWith("\x1b\n")) {
       events.push({ type: "enter", shift: true });
       i += 2;
-      continue;
-    }
-    if (slice.startsWith("\x1b[13;2u")) {
-      events.push({ type: "enter", shift: true });
-      i += 7;
       continue;
     }
     // Standalone Escape
@@ -126,11 +162,8 @@ export function parseRawInput(buf: Buffer): KeyEvent[] {
     const ch = str[i]!;
     const code = ch.charCodeAt(0);
 
-    if (ch === "\r") {
+    if (ch === "\r" || ch === "\n") {
       events.push({ type: "enter" });
-    } else if (ch === "\n") {
-      // Ctrl+J / LineFeed
-      events.push({ type: "enter", shift: true });
     } else if (ch === "\t") {
       events.push({ type: "tab" });
     } else if (code === 127 || code === 8) {

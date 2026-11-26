@@ -8,6 +8,7 @@ export interface SuggestionItem {
   insertText: string;
   replaceStart: number;
   replaceEnd: number;
+  hasSubcommands?: boolean;
 }
 
 export interface SlashCommandSpec {
@@ -199,6 +200,7 @@ export function getSuggestionsForInput(
           insertText: cmd.subcommands ? `${cmd.name} ` : cmd.name,
           replaceStart: 0,
           replaceEnd: cursorPos,
+          hasSubcommands: Boolean(cmd.subcommands),
         }));
     }
 

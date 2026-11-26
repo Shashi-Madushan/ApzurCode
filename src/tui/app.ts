@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { BRAND } from "../config/branding.ts";
 import { loadAgentConfig } from "../config/settings.ts";
 import { AgentLoop } from "../core/agent-loop.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
@@ -15,9 +16,10 @@ import { CheckpointManager } from "../tools/checkpoints.ts";
 import { PermissionEngine, type PermissionRequest } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
 import { formatTokenCount } from "../cli/renderer.ts";
+import { renderTopHeader } from "./header.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { compositeOverlay, type OverlayBox } from "./modals.ts";
-import { padRightVisible, STYLE, TerminalScreen, truncateVisible, wrapLine } from "./screen.ts";
+import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth, wrapLine } from "./screen.ts";
 import {
   expandFileMentions,
   getSuggestionsForInput,
@@ -61,6 +63,7 @@ type ActiveModal =
   | {
       kind: "permission";
       req: PermissionRequest;
+      selectedIdx: number;
       resolve: (ans: "once" | "session" | "deny") => void;
     }
   | {
@@ -131,7 +134,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let blocks: ChatBlock[] = [
     {
       kind: "system",
-      text: `Welcome to forge. Type a task, use @ to mention files/folders in your current directory, or / for commands.`,
+      text: BRAND.welcomeMessage,
     },
   ];
   let input = "";
@@ -159,7 +162,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
   const permissions = new PermissionEngine(config, (req) => {
     return new Promise((resolve) => {
-      activeModal = { kind: "permission", req, resolve };
+      activeModal = { kind: "permission", req, selectedIdx: 0, resolve };
       scheduleRender();
     });
   });
@@ -673,35 +676,47 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const rows = screen.rows;
     const frame: string[] = [];
 
-    // 1. Pinned Top Header (2 rows)
+    // 1. 3-column minimal top header (Logo | Name & Workspace | Model, Mode & Context)
     const stats = agent.getContextStats();
     const ref = agent.getActiveModelRef();
     const spec = registry.getModelSpec(ref.providerId, ref.modelId);
-    const pct = Math.min(100, Math.round(stats.ratio * 100));
-    const ctxColor = pct >= 75 ? STYLE.red : pct >= 55 ? STYLE.yellow : STYLE.green;
-    const freeTag = spec.isLocal ? `${STYLE.cyan}[local]${STYLE.reset}` : spec.isFreeTier ? `${STYLE.green}[free]${STYLE.reset}` : "";
-    const spin = isStreaming ? `${STYLE.cyan}${SPINNER_FRAMES[spinnerIdx % SPINNER_FRAMES.length]} ${STYLE.reset}` : "";
+    const mode = permissions.getMode();
     const cwdShort = shortenPath(agent.getCwd());
-    const branchBadge = gitBranch ? ` ${STYLE.magenta}(${gitBranch})${STYLE.reset}` : "";
+    const readyProvidersCount = registry.getProviders().filter((p) => p.enabled !== false && registry.isConfigured(p)).length;
+    const hasAgentsMd = Boolean(loadProjectMemory(opts.workspaceRoot).repoInstructionsPath);
 
-    const header1 =
-      `${STYLE.bgHeader}${spin}${STYLE.bold}${STYLE.cyan} forge ${STYLE.reset}${STYLE.bgHeader}` +
-      `${STYLE.dim}│${STYLE.reset}${STYLE.bgHeader} ${STYLE.bold}${ref.providerId}/${ref.modelId}${STYLE.reset}${STYLE.bgHeader} ${freeTag} ` +
-      `${STYLE.dim}│${STYLE.reset}${STYLE.bgHeader} Mode: ${STYLE.yellow}${permissions.getMode()}${STYLE.reset}${STYLE.bgHeader} ` +
-      `${STYLE.dim}│${STYLE.reset}${STYLE.bgHeader} Ctx: ${ctxColor}${formatTokenCount(stats.tokens)}/${formatTokenCount(stats.contextWindow)} (${pct}%)${STYLE.reset}${STYLE.bgHeader}`;
-    const header2 =
-      `${STYLE.dim}cwd: ${cwdShort}${branchBadge}${STYLE.dim} · session: ${store.sessionId.slice(0, 12)}${STYLE.reset}`;
+    const headerLines = renderTopHeader({
+      cols,
+      rows,
+      brand: BRAND,
+      modelRef: ref,
+      modelDisplayName: spec.displayName,
+      compactionRef: registry.getCompactionRef(),
+      isFree: spec.isFreeTier,
+      isLocal: Boolean(spec.isLocal),
+      mode,
+      contextTokens: stats.tokens,
+      contextWindow: stats.contextWindow,
+      contextRatio: stats.ratio,
+      cwdShort,
+      gitBranch,
+      sessionId: store.sessionId,
+      readyProvidersCount,
+      hasAgentsMd,
+      spinnerGlyph: isStreaming ? SPINNER_FRAMES[spinnerIdx % SPINNER_FRAMES.length] : undefined,
+    });
+    frame.push(...headerLines);
 
-    frame.push(header1);
-    frame.push(header2);
-
-    // 2. Compute bottom heights (composer + optional floating suggestion popup + footer)
+    // 2. Compute exact vertical layout so everything fits strictly within `rows`
+    const headerRows = headerLines.length;
     const inputLines = input.split("\n");
     const visibleInputLines = inputLines.slice(-3);
-    const suggestionRows = suggestions.length > 0 && !activeModal ? suggestions.length + 2 : 0;
-    const composerRows = visibleInputLines.length + 2; // top border + input lines + bottom border
+    const composerRows = visibleInputLines.length + 2;
     const footerRows = 1;
-    const viewportHeight = Math.max(4, rows - 2 - suggestionRows - composerRows - footerRows);
+    const maxSuggestionItems = Math.max(0, Math.min(suggestions.length, rows - headerRows - composerRows - footerRows - 6));
+    const visibleSuggestions = !activeModal && maxSuggestionItems > 0 ? suggestions.slice(0, maxSuggestionItems) : [];
+    const suggestionRows = visibleSuggestions.length > 0 ? visibleSuggestions.length + 2 : 0;
+    const viewportHeight = Math.max(3, rows - headerRows - suggestionRows - composerRows - footerRows);
 
     // 3. Scrollable Conversation Viewport
     const allLines = buildViewportLines(cols);
@@ -721,24 +736,30 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
     // 4. Floating PWD-Aware Suggestion Popup (docked directly above composer)
     if (suggestionRows > 0) {
-      const boxW = Math.min(cols - 2, 92);
-      const isMention = suggestions[0]?.kind === "file" || suggestions[0]?.kind === "dir";
-      const popTitle = isMention
-        ? ` PWD Mentions (${shortenPath(agent.getCwd())}) — Tab to insert `
-        : ` Slash Commands — Tab to complete `;
-      const topRule = `╭─${STYLE.cyan}${popTitle}${STYLE.reset}${STYLE.dim}${"─".repeat(Math.max(1, boxW - popTitle.length - 3))}╮${STYLE.reset}`;
-      frame.push(` ${STYLE.dim}${topRule}`);
+      const boxW = Math.max(30, Math.min(cols - 2, 96));
+      const isMention = visibleSuggestions[0]?.kind === "file" || visibleSuggestions[0]?.kind === "dir";
+      const rawPopTitle = isMention
+        ? ` PWD Mentions (${shortenPath(agent.getCwd())}) — Tab/Enter `
+        : ` Slash Commands — Enter to run · Tab to complete `;
+      const popTitle = truncateVisible(rawPopTitle, Math.max(10, boxW - 6));
+      const ruleFill = Math.max(1, boxW - visibleWidth(popTitle) - 3);
+      frame.push(` ${STYLE.dim}╭─${STYLE.cyan}${popTitle}${STYLE.reset}${STYLE.dim}${"─".repeat(ruleFill)}╮${STYLE.reset}`);
 
-      suggestions.forEach((s, idx) => {
+      const labelColW = Math.min(34, Math.max(16, Math.floor((boxW - 6) * 0.45)));
+      const descColW = Math.max(8, boxW - labelColW - 6);
+
+      visibleSuggestions.forEach((s, idx) => {
         const selected = idx === suggestionIdx;
+        const prefix = selected ? "▸" : " ";
         const icon =
-          s.kind === "dir" ? "📁" : s.kind === "file" ? "📄" : s.kind === "subcommand" ? "↳ " : "⌘ ";
-        const labelCol = padRightVisible(`${icon} ${s.label}`, 34);
-        const descCol = truncateVisible(s.description, Math.max(10, boxW - 40));
-        const rowBody = padRightVisible(`${labelCol} ${STYLE.dim}${descCol}${STYLE.reset}`, boxW - 4);
+          s.kind === "dir" ? " [dir] " : s.kind === "file" ? " " : s.kind === "subcommand" ? " ↳ " : " ";
+        const labelCol = padRightVisible(`${prefix}${icon}${s.label}`, labelColW);
+        const descCol = truncateVisible(s.description, descColW);
         if (selected) {
-          frame.push(` ${STYLE.dim}│${STYLE.reset} ${STYLE.bgSelect}${STYLE.bold}${rowBody}${STYLE.reset} ${STYLE.dim}│${STYLE.reset}`);
+          const rowPlain = padRightVisible(`${labelCol} ${descCol}`, boxW - 4, STYLE.bgSelect);
+          frame.push(` ${STYLE.dim}│${STYLE.reset} ${STYLE.bgSelect}${STYLE.bold}${rowPlain}${STYLE.reset} ${STYLE.dim}│${STYLE.reset}`);
         } else {
+          const rowBody = padRightVisible(`${labelCol} ${STYLE.dim}${descCol}${STYLE.reset}`, boxW - 4);
           frame.push(` ${STYLE.dim}│${STYLE.reset} ${rowBody} ${STYLE.dim}│${STYLE.reset}`);
         }
       });
@@ -746,37 +767,40 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       frame.push(` ${STYLE.dim}╰${"─".repeat(boxW - 2)}╯${STYLE.reset}`);
     }
 
-    // 5. Docked Input Composer
+    // 5. Docked Input Composer (clean, no duplicated model/mode text)
     const borderCol = isStreaming ? STYLE.yellow : STYLE.cyan;
-    const composerTitle = isStreaming ? " Streaming — type to steer or press Esc to cancel " : " Prompt (@file · /cmd) ";
+    const rawComposerTitle = isStreaming
+      ? ` Streaming — type to steer · Esc to cancel `
+      : ` Prompt `;
+    const composerTitle = truncateVisible(rawComposerTitle, Math.max(10, cols - 6));
+    const composerFill = Math.max(1, cols - visibleWidth(composerTitle) - 3);
     frame.push(
-      `${borderCol}╭─${STYLE.bold}${composerTitle}${STYLE.reset}${borderCol}${"─".repeat(Math.max(1, cols - composerTitle.length - 3))}╮${STYLE.reset}`
+      `${borderCol}╭─${STYLE.bold}${composerTitle}${STYLE.reset}${borderCol}${"─".repeat(composerFill)}╮${STYLE.reset}`
     );
 
     const cursorRowBase = frame.length + 1;
     let cursorRow = cursorRowBase;
     let cursorCol = 5;
+    const innerInputW = Math.max(10, cols - 6);
 
     visibleInputLines.forEach((il, idx) => {
       const promptGlyph = idx === 0 ? `${STYLE.cyan}${STYLE.bold}❯ ${STYLE.reset}` : "  ";
       const styledInput = highlightMentions(il);
       frame.push(
-        `${borderCol}│${STYLE.reset} ${promptGlyph}${padRightVisible(styledInput, cols - 6)} ${borderCol}│${STYLE.reset}`
+        `${borderCol}│${STYLE.reset} ${promptGlyph}${padRightVisible(styledInput, innerInputW)} ${borderCol}│${STYLE.reset}`
       );
     });
 
-    // Compute cursor position within composer
     const beforeCursorLines = input.slice(0, cursorPos).split("\n");
     const offsetLineIdx = Math.max(0, beforeCursorLines.length - 1 - Math.max(0, inputLines.length - 3));
     cursorRow = cursorRowBase + Math.min(visibleInputLines.length - 1, offsetLineIdx);
     cursorCol = Math.min(cols - 2, 5 + (beforeCursorLines[beforeCursorLines.length - 1]?.length ?? 0));
 
-    frame.push(`${borderCol}╰${"─".repeat(cols - 2)}╯${STYLE.reset}`);
+    frame.push(`${borderCol}╰${"─".repeat(Math.max(0, cols - 2))}╯${STYLE.reset}`);
 
-    // 6. Footer Keybinding Bar
-    frame.push(
-      `${STYLE.dim} Esc: cancel │ Shift+Tab: mode │ Ctrl+P: /model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: mention │ /: commands │ Ctrl+C: exit${STYLE.reset}`
-    );
+    // 6. Adaptive Footer Keybinding Bar (shortcuts only, zero duplication)
+    const footerFull = ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C: exit`;
+    frame.push(`${STYLE.dim}${truncateVisible(footerFull, cols)}${STYLE.reset}`);
 
     // 7. Composite Active Floating Modal if open
     let finalFrame = frame;
@@ -813,6 +837,18 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
       } else if (activeModal.kind === "permission") {
+        const permChoices = [
+          { key: "y", label: "[y] Allow once", color: STYLE.green },
+          { key: "a", label: "[a] Always this session", color: STYLE.cyan },
+          { key: "n", label: "[n] Deny", color: STYLE.red },
+        ];
+        const choiceRow = permChoices
+          .map((c, idx) =>
+            idx === activeModal.selectedIdx
+              ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}`
+              : `  ${c.color}${c.label}${STYLE.reset}`
+          )
+          .join("   ");
         const box: OverlayBox = {
           title: "Permission Required",
           subtitle: `Tool: ${activeModal.req.toolName} · Mode: ${permissions.getMode()}`,
@@ -820,9 +856,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             "",
             `${STYLE.bold}${activeModal.req.summary}${STYLE.reset}`,
             "",
-            `${STYLE.green}[y]${STYLE.reset} Allow once   ${STYLE.cyan}[a]${STYLE.reset} Always allow this session   ${STYLE.red}[n]${STYLE.reset} Deny`,
+            choiceRow,
           ],
-          footer: "Press y, a, or n (Esc to deny)",
+          footer: "←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny",
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
       } else if (activeModal.kind === "provider_add") {
@@ -871,15 +907,25 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       if (!activeModal) return;
 
       if (activeModal.kind === "permission") {
-        if (ev.type === "escape" || (ev.type === "char" && ev.text.toLowerCase() === "n")) {
+        const outcomes: Array<"once" | "session" | "deny"> = ["once", "session", "deny"];
+        if (ev.type === "left" || ev.type === "up" || (ev.type === "tab" && ev.shift)) {
+          activeModal.selectedIdx = (activeModal.selectedIdx + 2) % 3;
+        } else if (ev.type === "right" || ev.type === "down" || ev.type === "tab") {
+          activeModal.selectedIdx = (activeModal.selectedIdx + 1) % 3;
+        } else if (ev.type === "enter") {
+          const r = activeModal.resolve;
+          const choice = outcomes[activeModal.selectedIdx] ?? "deny";
+          activeModal = null;
+          r(choice);
+        } else if (ev.type === "escape" || (ev.type === "char" && (ev.text.toLowerCase() === "n" || ev.text === "3"))) {
           const r = activeModal.resolve;
           activeModal = null;
           r("deny");
-        } else if (ev.type === "char" && ev.text.toLowerCase() === "y") {
+        } else if (ev.type === "char" && (ev.text.toLowerCase() === "y" || ev.text === "1")) {
           const r = activeModal.resolve;
           activeModal = null;
           r("once");
-        } else if (ev.type === "char" && ev.text.toLowerCase() === "a") {
+        } else if (ev.type === "char" && (ev.text.toLowerCase() === "a" || ev.text === "2")) {
           const r = activeModal.resolve;
           activeModal = null;
           r("session");
@@ -1101,12 +1147,23 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           }
           if (ev.type === "enter" && !ev.shift) {
             const chosen = suggestions[suggestionIdx]!;
-            // For @mentions or incomplete slash commands, Enter autocompletes first
-            if (chosen.kind === "file" || chosen.kind === "dir" || chosen.kind === "subcommand" || input.trim() !== chosen.label) {
+            if (chosen.kind === "file" || chosen.kind === "dir") {
+              // Insert @file or @folder mention into prompt
               applySuggestion(chosen);
               scheduleRender();
               continue;
             }
+            if (chosen.kind === "command" && chosen.hasSubcommands) {
+              // Expand parent command (e.g. /mode -> '/mode ') to reveal subcommands
+              applySuggestion(chosen);
+              scheduleRender();
+              continue;
+            }
+            // Leaf slash command (e.g. /model, /help) or subcommand (e.g. /mode auto, /provider list):
+            // Complete AND execute immediately on Enter!
+            applySuggestion(chosen);
+            await submitInput();
+            continue;
           }
         }
 
