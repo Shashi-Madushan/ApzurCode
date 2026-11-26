@@ -1,12 +1,25 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { deleteCredential, hasApiKey, saveCredential } from "../config/credentials.ts";
+import {
+  deleteCredential,
+  getCredentialSource,
+  hasApiKey,
+  saveCredential,
+  type CredentialSource,
+} from "../config/credentials.ts";
 import { DEFAULT_LIMITS } from "../config/limits.ts";
 import { ensureDir, getProvidersConfigPath } from "../config/paths.ts";
 import type { ProviderModelRef } from "../core/types.ts";
 import { OpenAICompatibleProvider } from "./openai-compat.ts";
 import { BUILTIN_MODEL_CATALOG, BUILTIN_PROVIDER_PRESETS, inferModelSpec } from "./presets.ts";
 import type { LLMProvider, ModelSpec, ProviderConfig, ProvidersFile } from "./types.ts";
+
+export interface ProviderTestResult {
+  ok: boolean;
+  modelCount: number;
+  latencyMs: number;
+  error?: string;
+}
 
 function createDefaultProvidersFile(): ProvidersFile {
   return {
@@ -66,10 +79,14 @@ export class ProviderRegistry {
     return this.data.providers.find((p) => p.id === id);
   }
 
+  isBuiltinProvider(id: string): boolean {
+    return BUILTIN_PROVIDER_PRESETS.some((p) => p.id === id);
+  }
+
   createClient(providerId: string): LLMProvider {
     const cfg = this.getProviderConfig(providerId);
     if (!cfg) {
-      throw new Error(`Unknown provider "${providerId}". Run /provider list to see configured providers.`);
+      throw new Error(`Unknown provider "${providerId}". Run /providers to manage configured providers.`);
     }
     return new OpenAICompatibleProvider(cfg);
   }
@@ -87,11 +104,35 @@ export class ProviderRegistry {
     this.save();
   }
 
+  setProviderApiKey(providerId: string, apiKey: string): void {
+    saveCredential(providerId, apiKey);
+  }
+
+  clearProviderCredential(providerId: string): void {
+    deleteCredential(providerId);
+  }
+
+  getProviderCredentialSource(provider: ProviderConfig): CredentialSource {
+    return getCredentialSource(provider.id, provider.apiKeyEnv);
+  }
+
+  setProviderEnabled(providerId: string, enabled: boolean): boolean {
+    const cfg = this.getProviderConfig(providerId);
+    if (!cfg) return false;
+    cfg.enabled = enabled;
+    this.save();
+    return true;
+  }
+
   removeProvider(providerId: string): boolean {
     const before = this.data.providers.length;
     this.data.providers = this.data.providers.filter((p) => p.id !== providerId);
     if (this.data.providers.length !== before) {
       deleteCredential(providerId);
+      if (this.data.cachedModels) {
+        delete this.data.cachedModels[providerId];
+      }
+      this.data.fallbackChain = this.data.fallbackChain.filter((r) => r.providerId !== providerId);
       this.save();
       return true;
     }
@@ -125,6 +166,33 @@ export class ProviderRegistry {
     this.save();
   }
 
+  addToFallbackChain(ref: ProviderModelRef): boolean {
+    const exists = this.data.fallbackChain.some(
+      (item) => item.providerId === ref.providerId && item.modelId === ref.modelId
+    );
+    if (exists) return false;
+    this.data.fallbackChain.push(ref);
+    this.save();
+    return true;
+  }
+
+  removeFromFallbackChain(index: number): boolean {
+    if (index < 0 || index >= this.data.fallbackChain.length) return false;
+    this.data.fallbackChain.splice(index, 1);
+    this.save();
+    return true;
+  }
+
+  moveFallbackItem(index: number, delta: -1 | 1): number {
+    const nextIdx = index + delta;
+    if (index < 0 || index >= this.data.fallbackChain.length) return index;
+    if (nextIdx < 0 || nextIdx >= this.data.fallbackChain.length) return index;
+    const [item] = this.data.fallbackChain.splice(index, 1);
+    this.data.fallbackChain.splice(nextIdx, 0, item!);
+    this.save();
+    return nextIdx;
+  }
+
   toggleFavorite(providerId: string, modelId: string): boolean {
     const key = `${providerId}/${modelId}`;
     const idx = this.data.favorites.indexOf(key);
@@ -141,6 +209,12 @@ export class ProviderRegistry {
   isConfigured(provider: ProviderConfig): boolean {
     if (!provider.apiKeyRequired) return true;
     return hasApiKey(provider.id, provider.apiKeyEnv);
+  }
+
+  getCachedModelCount(providerId: string): number {
+    const discovered = this.data.cachedModels?.[providerId]?.length ?? 0;
+    if (discovered > 0) return discovered;
+    return BUILTIN_MODEL_CATALOG.filter((m) => m.providerId === providerId).length;
   }
 
   getModelSpec(providerId: string, modelId: string): ModelSpec {
@@ -180,7 +254,6 @@ export class ProviderRegistry {
       }
     }
 
-    // Sort favorites first, then configured providers, then alphabetical
     return models.sort((a, b) => {
       if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
       const aConf = this.isConfigured(this.getProviderConfig(a.providerId)!);
@@ -188,6 +261,33 @@ export class ProviderRegistry {
       if (aConf !== bConf) return aConf ? -1 : 1;
       return `${a.providerId}/${a.id}`.localeCompare(`${b.providerId}/${b.id}`);
     });
+  }
+
+  async testProvider(providerId: string): Promise<ProviderTestResult> {
+    const provider = this.getProviderConfig(providerId);
+    if (!provider) {
+      return { ok: false, modelCount: 0, latencyMs: 0, error: `Unknown provider "${providerId}".` };
+    }
+    const start = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DEFAULT_LIMITS.router.modelDiscoveryTimeoutMs);
+    try {
+      const client = new OpenAICompatibleProvider(provider);
+      const models = await client.listModels(controller.signal);
+      if (!this.data.cachedModels) this.data.cachedModels = {};
+      this.data.cachedModels[provider.id] = models;
+      this.save();
+      return { ok: true, modelCount: models.length, latencyMs: Date.now() - start };
+    } catch (err) {
+      return {
+        ok: false,
+        modelCount: 0,
+        latencyMs: Date.now() - start,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async refreshModels(providerId?: string): Promise<{ updated: number; errors: string[] }> {
@@ -200,25 +300,12 @@ export class ProviderRegistry {
 
     await Promise.all(
       targets.map(async (provider) => {
-        try {
-          const client = new OpenAICompatibleProvider(provider);
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), DEFAULT_LIMITS.router.modelDiscoveryTimeoutMs);
-          try {
-            const models = await client.listModels(controller.signal);
-            if (!this.data.cachedModels) this.data.cachedModels = {};
-            this.data.cachedModels[provider.id] = models;
-            updated += models.length;
-          } finally {
-            clearTimeout(timer);
-          }
-        } catch (err) {
-          errors.push(`${provider.id}: ${(err as Error).message}`);
-        }
+        const res = await this.testProvider(provider.id);
+        if (res.ok) updated += res.modelCount;
+        else if (res.error) errors.push(`${provider.id}: ${res.error}`);
       })
     );
 
-    this.save();
     return { updated, errors };
   }
 }

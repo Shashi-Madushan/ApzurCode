@@ -21,12 +21,14 @@ export interface SlashCommandSpec {
 
 const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/model", description: "Open fuzzy model selector (primary, compaction, favorites, refresh)" },
+  { name: "/providers", description: "Open Provider, API Key & 429 Fallback Chain Manager" },
   {
     name: "/provider",
-    description: "Manage OpenAI-compatible & free-tier providers",
+    description: "Manage OpenAI-compatible providers, API keys & fallback chain",
     subcommands: [
-      { name: "list", description: "List configured providers & API key status" },
-      { name: "add", description: "Add a custom OpenAI-compatible provider" },
+      { name: "manage", description: "Open interactive Provider & Fallback Manager modal" },
+      { name: "add", description: "Add a preset or custom OpenAI-compatible provider" },
+      { name: "list", description: "Print configured providers & API key status" },
       { name: "test", description: "Discover /v1/models and test connectivity" },
       { name: "remove", description: "Remove a provider by ID" },
     ],

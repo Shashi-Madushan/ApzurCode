@@ -299,6 +299,22 @@ describe("End-to-End AgentLoop + 429 Failover Integration", () => {
       expect(res.finalText).toContain("Hello from mock test!");
       expect(res.steps).toBe(2);
       expect(callCount).toBeGreaterThanOrEqual(3);
+
+      // Verify TUI provider manager registry helpers (keys, enable/disable, fallback reordering)
+      registry.setProviderApiKey("mock-ok", "test-secret-123");
+      expect(registry.getProviderCredentialSource(registry.getProviderConfig("mock-ok")!)).toBe("saved");
+      registry.setProviderEnabled("mock-fail", false);
+      expect(registry.getProviderConfig("mock-fail")?.enabled).toBe(false);
+
+      expect(registry.addToFallbackChain({ providerId: "mock-ok", modelId: "m3" })).toBe(true);
+      expect(registry.addToFallbackChain({ providerId: "mock-ok", modelId: "m3" })).toBe(false);
+      const movedIdx = registry.moveFallbackItem(2, -1);
+      expect(movedIdx).toBe(1);
+      expect(registry.getFallbackChain()[1]?.modelId).toBe("m3");
+      expect(registry.removeFromFallbackChain(1)).toBe(true);
+
+      registry.clearProviderCredential("mock-ok");
+      expect(registry.getProviderCredentialSource(registry.getProviderConfig("mock-ok")!)).toBe("none");
     } finally {
       globalThis.fetch = originalFetch;
       rmSync(tmp, { recursive: true, force: true });

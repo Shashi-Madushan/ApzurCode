@@ -1,0 +1,269 @@
+# Forge CLI — Local-First Multi-Provider Coding Agent
+
+**Forge CLI** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
+
+---
+
+## 1. Quick Start
+
+### Prerequisites
+- **Bun 1.1+** (recommended) or **Node.js 22.6+** (native TypeScript execution).
+- Zero `npm install` required — Forge uses only built-in runtime APIs (`fetch`, `node:fs`, `node:child_process`, `node:crypto`).
+
+### Configure a Provider & Launch
+Export any free-tier API key (or run a local server such as Ollama or LM Studio):
+
+```bash
+# Pick any provider (examples)
+export GEMINI_API_KEY="your-key"
+export GROQ_API_KEY="your-key"
+export OPENROUTER_API_KEY="your-key"
+
+# Launch the full-screen interactive TUI
+bun run bin/forge.ts
+# or with Node 22+:
+node bin/forge.ts
+```
+
+You can also add custom OpenAI-compatible endpoints interactively inside the TUI using `/provider add`.
+
+### CLI Flags & Headless Mode
+```bash
+forge [options]
+forge -p "<prompt>" [--output-format text|json|stream-json]
+forge providers [list|refresh]
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `-p, --prompt <text>` | Run a single non-interactive task and exit |
+| `--output-format <fmt>` | Output format for `-p`: `text` (default), `json`, or `stream-json` (NDJSON events) |
+| `-c, --continue` | Resume the most recent session for the current working directory |
+| `--session <id>` | Resume a specific session by ID |
+| `--provider <id>` | Override the active LLM provider (`gemini`, `groq`, `openrouter`, `ollama`, etc.) |
+| `-m, --model <id>` | Override the active model ID |
+| `--permission-mode <mode>` | Override permission mode: `plan`, `manual`, `accept-edits`, or `auto` |
+| `-v, --version` | Print version |
+| `-h, --help` | Print CLI help |
+
+---
+
+## 2. Architecture & How It Works
+
+Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent-loop.ts`) via a typed `EventBus` (`src/core/events.ts`).
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                           PRESENTATION LAYER                               │
+│  Full-Screen ANSI TUI (src/tui/)          Headless Runner (headless.ts)    │
+│  • 3-column header + pixel logo           • -p / --output-format           │
+│  • Scrollable chat & diff viewport        • text | json | stream-json      │
+│  • PWD @file/@folder & /cmd popups                                         │
+│  • Floating modals (/model, /sessions, /tree, /provider add, permissions)  │
+└──────────────────────────┬─────────────────────────────┬───────────────────┘
+                           │       EventBus (typed)      │
+┌──────────────────────────▼─────────────────────────────▼───────────────────┐
+│                          AGENT RUNTIME (src/core/)                         │
+│  AgentLoop ──► Context Engine (3-Tier Compaction) ──► Session JSONL Tree   │
+│      │                                                                     │
+│      ├──► ToolRegistry + PermissionEngine + Pre-Edit Checkpoints           │
+│      └──► ModelRouter (Rate-Limit Tracker + 429 Failover + SSE Parser)     │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Lifecycle of a Single Turn
+1. **Input & Mention Expansion:** If your prompt references `@path/to/file` or `@folder/`, `expandFileMentions` attaches bounded file contents or `.gitignore`-filtered directory listings from your active `cwd`.
+2. **Context Check & Compaction:** Active messages are reconstructed from the JSONL session tree.
+   - At **≥ 60%** of the effective context window, **Tier 1** deterministic pruning runs at zero LLM cost.
+   - At **≥ 75%**, **Tier 2** structured summarization + **Tier 3** live git reconciliation runs automatically.
+3. **Cache-Stable Prompt Construction:** The system prompt prefix (core instructions + `AGENTS.md` + `MEMORY.md`) stays byte-for-byte stable for prompt caching; mutable per-turn metadata (`<env cwd="..." git_branch="..." />`) is attached to the latest user turn.
+4. **Streaming & Failover:** `ModelRouter` streams responses through `OpenAICompatibleProvider` + `parseOpenAISSEStream`, reassembling fragmented `tool_calls` deltas and extracting `<think>` / `reasoning_content` blocks. On HTTP `429`/`503`, it backs off or fails over automatically to the next configured provider in `fallbackChain`. On HTTP `400` context-length overflow, it triggers emergency compaction and retries once.
+5. **Tool Execution & Safety:** Read-only tools (`read_file`, `glob`, `grep`) run in parallel; mutating tools (`write_file`, `edit_file`, `bash`, `memory_write`) run serially through `PermissionEngine`, snapshotting files via `CheckpointManager` before any write/edit.
+6. **Loop Guard & Steering:** Repeating the same failing tool call 3 times injects a corrective guard. Pressing `Esc` cancels mid-stream cleanly (recording cancelled tool results so `tool_call_id` pairs stay valid). Typing while streaming queues a **steering message** injected before the next LLM step.
+
+---
+
+## 3. Full-Screen TUI, Shortcuts & Slash Commands
+
+### 3-Column Top Header
+- **Column 1:** 5-row truecolor half-block pixel logo (configurable in `src/config/branding.ts`).
+- **Column 2:** CLI name & version, active working directory + git branch, session ID, ready provider count, and `AGENTS.md` indicator.
+- **Column 3:** Active model & provider/tier, color-coded permission mode dot (`● Plan`, `● Manual`, `● Accept Edits`, `● Auto`), live context usage bar, and compaction model (`auto @ 75%`).
+- Adapts automatically to 2 columns on medium terminals (`< 80` cols) and a 2-line bar on short windows (`< 18` rows).
+
+### PWD-Aware `@file` / `@folder` Mentions
+- Type `@` anywhere in the composer to fuzzy-search files and directories in your current working directory (updating dynamically if `bash` changes `cwd`).
+- Respects `.gitignore` (from both `cwd` and the git repo root) and optional `.forgeignore`, including directory rules, globs, and `!` negations.
+- Press `Tab` or `Enter` to insert the highlighted path; file contents or directory listings attach automatically on submit.
+
+### Keyboard Shortcuts
+| Shortcut | Action |
+| :--- | :--- |
+| `Esc` | Dismiss suggestion popup / close modal / cancel in-flight LLM stream or shell command |
+| `Shift+Tab` | Cycle permission mode (`plan` → `manual` → `accept-edits` → `auto`) |
+| `Ctrl+P` | Open the fuzzy `/model` selector modal |
+| `Ctrl+O` | Expand or collapse `[thinking]` blocks and verbose tool outputs |
+| `PgUp` / `PgDn` / Mouse Wheel | Scroll conversation viewport (`End` jumps back to bottom) |
+| `Alt+Enter` / `Shift+Enter` | Insert a newline in the prompt composer |
+| `↑` / `↓` | Navigate suggestions/modals, or cycle prompt history when popup is closed |
+| `Ctrl+U` | Clear the input composer |
+| `Ctrl+C` | Abort active stream, or exit Forge when idle |
+
+### Slash Commands
+| Command | Purpose |
+| :--- | :--- |
+| `/model` | Open fuzzy model picker (`Enter` primary, `c` compaction model, `f` favorite, `r` refresh `/v1/models`) |
+| `/provider [list\|add\|test\|remove]` | Manage OpenAI-compatible & free-tier providers (inline form for `add`) |
+| `/mode [plan\|manual\|accept-edits\|auto]` | Set or cycle permission mode |
+| `/sessions` or `/resume` | Open **Session History Manager** (fuzzy filter, `Space` multi-select, `a` select all, `d`/`Del` delete with confirmation, `Enter` resume & replay) |
+| `/tree` | Browse the JSONL session tree and switch HEAD to any prior node (including pre-compaction) |
+| `/fork` | Copy the active branch into a new independent session |
+| `/compact [focus]` | Trigger structured context compaction immediately with optional focus guidance |
+| `/context` | Print live token count, effective window, and total session tokens |
+| `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
+| `/memory` | Show loaded `AGENTS.md` and `MEMORY.md` paths and contents |
+| `/init` | Generate a starter `AGENTS.md` in the workspace root |
+| `/clear` | Start a fresh session |
+| `/help` | Display shortcuts and command reference |
+| `/exit` | Save session and exit |
+
+---
+
+## 4. Built-in Tools & Safety
+
+| Tool | Mutating | Parameters | Behavior & Guardrails |
+| :--- | :---: | :--- | :--- |
+| `read_file` | No | `path`, `offset?`, `limit?` | Line-numbered text read (`1 \| ...`), binary detection, configurable line count & per-line char truncation |
+| `write_file` | Yes | `path`, `content` | Atomic write (temp file + rename), auto-creates parent dirs, pre-edit checkpoint snapshot |
+| `edit_file` | Yes | `path`, `old_string`, `new_string`, `replace_all?` | Exact `str_replace` with uniqueness check, unique whitespace-trimmed fallback, pre-edit snapshot, unified diff output |
+| `glob` | No | `pattern`, `cwd?`, `limit?` | `.gitignore`-aware recursive file search sorted by modification time (newest first) |
+| `grep` | No | `pattern`, `path?`, `case_insensitive?`, `limit?` | `.gitignore`-aware regex search skipping binary files and files over the size cap |
+| `bash` | Yes* | `command`, `timeout_ms?`, `cwd?` | Persistent `cwd` across calls, live output streaming, 25% head + 75% tail byte cap to preserve stack traces, process-group kill on timeout/`Esc` |
+| `memory_write` | Yes | `section`, `content` | Persists durable architecture decisions, conventions, and preferences into project `MEMORY.md` |
+
+*\*In `auto` mode, safe read-only shell commands (`ls`, `pwd`, `cat`, `git status/diff/log`, `rg`, etc.) run without prompting.*
+
+### Permission Modes & Pre-Edit Checkpoints
+- **`plan`:** Read-only exploration; blocks all file edits and shell mutations.
+- **`manual`:** Prompts via a floating modal (`←/→` + `Enter`, or `y`/`a`/`n`) before every mutating tool call.
+- **`accept-edits` (default):** Auto-approves `write_file`, `edit_file`, and `memory_write`; prompts for `bash` (unless allowed by rules).
+- **`auto`:** Auto-approves workspace edits and safe read-only shell commands; prompts for other shell commands.
+- **Checkpoints (`/rewind`):** Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.forge/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
+
+---
+
+## 5. Multi-Provider Engine & Free-Tier Presets
+
+Forge connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ships with built-in presets in `src/providers/presets.ts`:
+
+| Preset ID | Endpoint Host & Path | Auth | Notes |
+| :--- | :--- | :--- | :--- |
+| `gemini` | `generativelanguage.googleapis.com/v1beta/openai/` | `GEMINI_API_KEY` | 1M context Flash models (free tier) |
+| `groq` | `api.groq.com/openai/v1` | `GROQ_API_KEY` | Ultra-fast LPU free tier (30 RPM / 8K TPM) |
+| `openrouter` | `openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | `:free` models + `openrouter/free` router |
+| `nvidia-nim` | `integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | NVIDIA Developer Program free endpoints |
+| `cohere` | `api.cohere.ai/compatibility/v1` | `COHERE_API_KEY` | Trial API key (OpenAI compatibility layer) |
+| `ollama` | `localhost:11434/v1` | None | Local unlimited inference |
+| `lmstudio` | `localhost:1234/v1` | None | Local unlimited inference |
+| `vllm` | `localhost:8000/v1` | Optional | Self-hosted / LAN inference |
+
+- **Credentials:** Resolved from environment variables first, or saved locally in `~/.forge/credentials.json` with `0600` permissions. Removing a provider via `/provider remove <id>` also deletes its stored credential.
+- **Rate-Limit & `429` Failover:** `RateLimiter` tracks sliding 60-second RPM/TPM windows and provider cooldowns. On `429`/`503`, `ModelRouter` honors `Retry-After` headers for short waits or immediately fails over down `fallbackChain` in `~/.forge/providers.json`.
+
+---
+
+## 6. Session Tree & Persistent Memory
+
+### Append-Only JSONL Session Tree
+Every turn, tool result, compaction block, and model switch is immediately appended to:
+```text
+~/.forge/sessions/<sha256(workspaceRoot)>/<session-id>.jsonl
+```
+Each line is an independent JSON object with `id` and `parentId`:
+- **Crash-safe:** A truncated trailing line after an unexpected terminal crash is safely ignored on reload.
+- **Non-destructive branching:** `/tree` lets you jump `HEAD` to any historical node—even before a compaction—and branch a new attempt without losing earlier history.
+- **Session History Manager (`/sessions`):** Multi-select with `Space` (`[x]`) or `a` (select all), delete one or more sessions with `d`/`Delete` + `[y]` confirmation (cleaning up both `.jsonl` files and checkpoint folders), or press `Enter` to resume and replay the conversation into the TUI.
+
+### Persistent Memory Loading Order
+At session start (and automatically after compaction), `loadProjectMemory` injects:
+1. **Global instructions:** `~/.forge/AGENTS.md` (capped by `limits.memory.maxGlobalInstructionsLines` / `Bytes`)
+2. **Repository instructions:** Walks up from `cwd` to git root looking for `AGENTS.md`, `AGENT.md`, `agents.md`, `agent.md`, or `CLAUDE.md`
+3. **Auto-memory:** `~/.forge/projects/<project-hash>/MEMORY.md` (updated via `memory_write`, capped at 200 lines / 25 KB by default)
+
+---
+
+## 7. Context Window & 3-Tier Automatic Compaction
+
+Effective window is computed as:
+```text
+effectiveWindow = contextWindow - min(maxOutputTokens, reservedOutputTokensCap, 25% of contextWindow)
+```
+
+1. **Tier 1 — Deterministic Structural Pruner (`≥ 60%`, zero LLM cost):**
+   - Deduplicates repeated `read_file` outputs on the same `(path, offset, limit)`, keeping only the latest read.
+   - Collapses resolved tool error traces once a subsequent call to the same tool succeeds.
+   - Truncates aged verbose tool outputs outside the recent protected window (`prunerRecentProtectCount`).
+2. **Tier 2 — Structured Anchored Summarization (`≥ 75%` or `/compact [focus]`):**
+   - Summarizes older turns using the configured `compaction` model (defaulting to a fast model or `primary`) into 6 mandatory sections: `Session Intent & Constraints`, `Files Modified & Read`, `Key Architectural Decisions`, `Rejected Approaches & Resolved Pitfalls`, `Verification & Test Status`, and `Current State & Exact Next Step`.
+   - Preserves the recent tail (`preserveRecentRatio`, min 4 messages) verbatim without splitting `tool_calls` from their `tool` results.
+3. **Tier 3 — Ground-Truth Workspace Reconciliation:**
+   - Deterministically appends the session's modified-files ledger and live `git status --short` as `## Verified Workspace State` so modified files are never forgotten across compactions.
+4. **Thrashing Protection & Overflow Recovery:**
+   - Halts auto-compaction if usage remains `≥ 85%` after `maxConsecutiveCompactions` (default 2) and prompts you to switch models or `/clear`.
+   - Catches HTTP `400` context-length overflow errors mid-turn, runs emergency compaction, and retries once.
+
+---
+
+## 8. Customization: Branding, Limits & Settings
+
+### Rebrand From One File (`src/config/branding.ts`)
+Edit `BRAND` in `src/config/branding.ts` to customize the entire CLI and TUI from one place:
+- `commandName`, `displayName`, `version`, `welcomeMessage`
+- `accentRgb` (header title color)
+- `logoGrid` (10×10 pixel grid) and `logoPalette` (10-row RGB gradient)
+
+### Tune Any Limit (`src/config/limits.ts` or `settings.json`)
+All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits live in `src/config/limits.ts` (`DEFAULT_LIMITS`) and can be overridden in `~/.forge/settings.json` (global) or `.forge/settings.json` (per-project):
+
+```json
+{
+  "permissionMode": "accept-edits",
+  "permissions": {
+    "allow": ["bash(git status*)", "bash(bun test*)"],
+    "deny": []
+  },
+  "limits": {
+    "agent": { "maxStepsPerTurn": 30, "maxOutputTokensPerTurn": 8192 },
+    "compaction": { "compactThresholdRatio": 0.75, "pruneThresholdRatio": 0.60 },
+    "memory": { "maxMemoryLines": 200, "maxMemoryBytes": 25600 },
+    "tools": { "readFileDefaultLines": 250, "bashDefaultTimeoutMs": 120000 },
+    "router": { "maxRetryAttempts": 2, "defaultCooldownMs": 15000 },
+    "tui": { "maxSuggestions": 8, "mentionMaxFileChars": 12000 }
+  }
+}
+```
+
+---
+
+## 9. Project Structure & Testing
+
+```text
+cli-agent/
+├── bin/forge.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
+├── src/
+│   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
+│   ├── core/                   # agent-loop.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
+│   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, rate-limiter.ts, router.ts
+│   ├── tools/                  # read-file, write-file, edit-file, glob, grep, bash, memory-write, permissions, checkpoints, registry
+│   ├── session/                # store.ts (JSONL DAG + delete), tree.ts, project-memory.ts
+│   ├── context/                # token-counter.ts, pruner.ts, compaction-prompt.ts, compactor.ts
+│   └── tui/                    # app.ts, header.ts, screen.ts, keyparser.ts, suggestions.ts, modals.ts
+└── tests/unit/
+    ├── core.test.ts            # SSE, tools, checkpoints, pruner, session tree/delete, memory, 429 E2E failover
+    └── tui.test.ts             # Keyparser, screen/header fit, .gitignore PWD @mentions & /commands
+```
+
+Run the test suite:
+```bash
+bun test tests/unit/core.test.ts tests/unit/tui.test.ts
+```

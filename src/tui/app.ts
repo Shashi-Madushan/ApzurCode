@@ -19,6 +19,12 @@ import { formatTokenCount } from "../context/token-counter.ts";
 import { renderTopHeader } from "./header.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { compositeOverlay, type OverlayBox } from "./modals.ts";
+import {
+  createProviderManagerState,
+  handleProviderManagerKey,
+  renderProviderManagerModal,
+  type ProviderManagerState,
+} from "./provider-modal.ts";
 import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth, wrapLine } from "./screen.ts";
 import {
   expandFileMentions,
@@ -67,9 +73,8 @@ type ActiveModal =
       resolve: (ans: "once" | "session" | "deny") => void;
     }
   | {
-      kind: "provider_add";
-      step: number;
-      fields: Array<{ key: string; label: string; placeholder: string; value: string; mask?: boolean }>;
+      kind: "providers";
+      state: ProviderManagerState;
     }
   | {
       kind: "sessions";
@@ -291,14 +296,14 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     refreshSuggestions();
   };
 
-  const openModelPicker = () => {
+  const openModelPicker = (initialFilter = "") => {
     const models = registry.listAllModels();
     activeModal = {
       kind: "picker",
       title: "Select LLM Model (/model)",
       subtitle: "Type to filter · ↑/↓ move · Enter: Primary · c: Compaction · f: Favorite · r: Refresh /v1/models",
       footer: "Esc: Close",
-      query: "",
+      query: initialFilter,
       selectedIdx: 0,
       enableModelActions: true,
       items: models.map((m) => {
@@ -432,17 +437,38 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     scheduleRender();
   };
 
-  const openProviderAddModal = () => {
+  const openProvidersManager = (initialSubmode: ProviderManagerState["submode"] = null, tab: "providers" | "fallback" = "providers") => {
+    const state = createProviderManagerState(initialSubmode);
+    state.tab = tab;
+    activeModal = { kind: "providers", state };
+    scheduleRender();
+  };
+
+  const openAddFallbackModelPicker = () => {
+    const models = registry.listAllModels();
     activeModal = {
-      kind: "provider_add",
-      step: 0,
-      fields: [
-        { key: "id", label: "Provider ID", placeholder: "e.g. cerebras, together, custom", value: "" },
-        { key: "name", label: "Display Name", placeholder: "e.g. Cerebras Free", value: "" },
-        { key: "baseUrl", label: "OpenAI-Compatible Base URL", placeholder: "e.g. https://api.example.com/v1", value: "" },
-        { key: "apiKeyEnv", label: "API Key Env Var (optional)", placeholder: "e.g. CEREBRAS_API_KEY", value: "" },
-        { key: "rawKey", label: "Or API Key to save locally (optional)", placeholder: "Stored with 0600 permissions", value: "", mask: true },
-      ],
+      kind: "picker",
+      title: "Add Model to 429 Fallback Chain",
+      subtitle: "Choose a model to append to automatic failover order",
+      footer: "Enter: Add to Fallback Chain · Esc: Back to Provider Manager",
+      query: "",
+      selectedIdx: 0,
+      items: models.map((m) => ({
+        label: `${m.providerId}/${m.id}`,
+        detail: `[${formatTokenCount(m.contextWindow)}${m.isLocal ? " · local" : m.isFreeTier ? " · free" : ""}]`,
+        searchText: `${m.providerId} ${m.id} ${m.displayName}`,
+        value: m,
+      })),
+      onAction: (val) => {
+        const picked = val as ModelSpec;
+        const added = registry.addToFallbackChain({ providerId: picked.providerId, modelId: picked.id });
+        const state = createProviderManagerState(null);
+        state.tab = "fallback";
+        state.statusMessage = added
+          ? `Added ${picked.providerId}/${picked.id} to 429 fallback chain.`
+          : `${picked.providerId}/${picked.id} is already in the fallback chain.`;
+        activeModal = { kind: "providers", state };
+      },
     };
     scheduleRender();
   };
@@ -473,10 +499,18 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       blocks.push({ kind: "system", text: `Permission mode set to: ${permissions.getMode()}` });
       return false;
     }
+    if (cmd === "/providers") {
+      openProvidersManager();
+      return false;
+    }
     if (cmd === "/provider") {
-      const sub = rest[0] ?? "list";
+      const sub = rest[0] ?? "manage";
+      if (sub === "manage") {
+        openProvidersManager();
+        return false;
+      }
       if (sub === "add") {
-        openProviderAddModal();
+        openProvidersManager({ kind: "add_preset", selectedIdx: 0 });
         return false;
       }
       if (sub === "list") {
@@ -885,20 +919,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           footer: "←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny",
         };
         finalFrame = compositeOverlay(frame, cols, rows, box);
-      } else if (activeModal.kind === "provider_add") {
-        const bodyLines = activeModal.fields.map((f, idx) => {
-          const isCur = idx === activeModal.step;
-          const displayVal = f.value ? (f.mask ? "*".repeat(f.value.length) : f.value) : `${STYLE.dim}${f.placeholder}${STYLE.reset}`;
-          const prefix = isCur ? `${STYLE.cyan}❯ ${STYLE.bold}` : "  ";
-          const caret = isCur ? `${STYLE.cyan}▌${STYLE.reset}` : "";
-          return `${prefix}${f.label}:${STYLE.reset} ${displayVal}${caret}`;
-        });
-        const box: OverlayBox = {
-          title: "Add OpenAI-Compatible Provider (/provider add)",
-          subtitle: "Fill each field and press Enter (Tab/↑/↓ to move between fields)",
-          lines: ["", ...bodyLines, ""],
-          footer: "Enter: Next / Save · Esc: Cancel",
-        };
+      } else if (activeModal.kind === "providers") {
+        const box = renderProviderManagerModal(activeModal.state, registry, rows);
         finalFrame = compositeOverlay(frame, cols, rows, box);
       } else if (activeModal.kind === "sessions") {
         const q = activeModal.query.toLowerCase();
@@ -1092,51 +1114,17 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      if (activeModal.kind === "provider_add") {
-        const curField = activeModal.fields[activeModal.step]!;
-        if (ev.type === "escape") {
-          activeModal = null;
-        } else if (ev.type === "up" || (ev.type === "tab" && ev.shift)) {
-          activeModal.step = Math.max(0, activeModal.step - 1);
-        } else if (ev.type === "down" || ev.type === "tab") {
-          activeModal.step = Math.min(activeModal.fields.length - 1, activeModal.step + 1);
-        } else if (ev.type === "backspace") {
-          curField.value = curField.value.slice(0, -1);
-        } else if (ev.type === "char" || ev.type === "paste") {
-          curField.value += ev.text.replace(/\r?\n/g, "");
-        } else if (ev.type === "enter") {
-          if (activeModal.step < activeModal.fields.length - 1) {
-            activeModal.step++;
-          } else {
-            const map = Object.fromEntries(activeModal.fields.map((f) => [f.key, f.value.trim()]));
+      if (activeModal.kind === "providers") {
+        await handleProviderManagerKey(ev, activeModal.state, registry, {
+          close: () => {
             activeModal = null;
-            if (map.id && map.baseUrl) {
-              const cfg: ProviderConfig = {
-                id: map.id,
-                name: map.name || map.id,
-                type: "openai-compatible",
-                baseUrl: map.baseUrl,
-                apiKeyEnv: map.apiKeyEnv || undefined,
-                apiKeyRequired: Boolean(map.apiKeyEnv || map.rawKey),
-                freeTier: true,
-                enabled: true,
-                quirks: { maxTokensField: "max_tokens", includeStreamUsage: true },
-              };
-              registry.addOrUpdateProvider(cfg, map.rawKey || undefined);
-              blocks.push({ kind: "system", text: `Saved provider "${map.id}". Discovering /v1/models...` });
-              scheduleRender();
-              const res = await registry.refreshModels(map.id);
-              blocks.push({
-                kind: "system",
-                text:
-                  res.errors.length > 0
-                    ? `Provider "${map.id}" saved, but /models check returned: ${res.errors.join("; ")}`
-                    : `Connected! Discovered ${res.updated} models from "${map.id}".`,
-              });
-            }
-          }
-        }
-        scheduleRender();
+            scheduleRender();
+          },
+          scheduleRender,
+          openModelsForProvider: (providerId) => openModelPicker(providerId),
+          openAddFallbackModelPicker,
+          logSystem: (msg) => blocks.push({ kind: "system", text: msg }),
+        });
         return;
       }
 

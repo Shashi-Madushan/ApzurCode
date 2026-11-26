@@ -100,6 +100,80 @@ export const BUILTIN_PROVIDER_PRESETS: ProviderConfig[] = [
   },
 ];
 
+/**
+ * Additional one-click OpenAI-compatible templates available in the TUI "Add Provider" wizard.
+ */
+export const EXTRA_PROVIDER_TEMPLATES: ProviderConfig[] = [
+  {
+    id: "cerebras",
+    name: "Cerebras (Ultra-Fast Free Tier)",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("api.cerebras.ai", "/v1"),
+    apiKeyEnv: "CEREBRAS_API_KEY",
+    apiKeyRequired: true,
+    freeTier: true,
+    enabled: true,
+    rateLimits: { rpm: 30, tpm: 60000 },
+    quirks: { maxTokensField: "max_tokens", includeStreamUsage: true },
+  },
+  {
+    id: "mistral",
+    name: "Mistral AI (Free Experiment Tier)",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("api.mistral.ai", "/v1"),
+    apiKeyEnv: "MISTRAL_API_KEY",
+    apiKeyRequired: true,
+    freeTier: true,
+    enabled: true,
+    rateLimits: { rpm: 15 },
+    quirks: { maxTokensField: "max_tokens" },
+  },
+  {
+    id: "github-models",
+    name: "GitHub Models (Free Tier)",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("models.inference.ai.azure.com", ""),
+    apiKeyEnv: "GITHUB_TOKEN",
+    apiKeyRequired: true,
+    freeTier: true,
+    enabled: true,
+    quirks: { maxTokensField: "max_tokens" },
+  },
+  {
+    id: "together",
+    name: "Together AI",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("api.together.xyz", "/v1"),
+    apiKeyEnv: "TOGETHER_API_KEY",
+    apiKeyRequired: true,
+    freeTier: false,
+    enabled: true,
+    quirks: { maxTokensField: "max_tokens", includeStreamUsage: true },
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek API",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("api.deepseek.com", "/v1"),
+    apiKeyEnv: "DEEPSEEK_API_KEY",
+    apiKeyRequired: true,
+    freeTier: false,
+    enabled: true,
+    quirks: { maxTokensField: "max_tokens", includeStreamUsage: true },
+  },
+  {
+    id: "cloudflare",
+    name: "Cloudflare Workers AI (replace {account_id})",
+    type: "openai-compatible",
+    baseUrl: buildEndpoint("api.cloudflare.com", "/client/v4/accounts/{account_id}/ai/v1"),
+    apiKeyEnv: "CLOUDFLARE_API_TOKEN",
+    apiKeyRequired: true,
+    freeTier: true,
+    enabled: true,
+    quirks: { maxTokensField: "max_tokens" },
+  },
+];
+
 export const BUILTIN_MODEL_CATALOG: ModelSpec[] = [
   {
     id: "gemini-2.5-flash",

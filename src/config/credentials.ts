@@ -4,6 +4,8 @@ import { ensureDir, getCredentialsPath } from "./paths.ts";
 
 type CredentialMap = Record<string, string>;
 
+export type CredentialSource = "env" | "saved" | "none";
+
 function readCredentials(): CredentialMap {
   const path = getCredentialsPath();
   if (!existsSync(path)) return {};
@@ -45,4 +47,11 @@ export function resolveApiKey(providerId: string, envVar?: string): string | und
 
 export function hasApiKey(providerId: string, envVar?: string): boolean {
   return Boolean(resolveApiKey(providerId, envVar));
+}
+
+export function getCredentialSource(providerId: string, envVar?: string): CredentialSource {
+  if (envVar && process.env[envVar]) return "env";
+  const stored = readCredentials();
+  if (stored[providerId]) return "saved";
+  return "none";
 }
