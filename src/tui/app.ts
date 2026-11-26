@@ -771,10 +771,25 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const visibleInputLines = inputLines.slice(-3);
     const composerRows = visibleInputLines.length + 2;
     const footerRows = 1;
-    const maxSuggestionItems = Math.max(0, Math.min(suggestions.length, rows - headerRows - composerRows - footerRows - 6));
-    const visibleSuggestions = !activeModal && maxSuggestionItems > 0 ? suggestions.slice(0, maxSuggestionItems) : [];
+    const isSlashSuggestions =
+      suggestions.length > 0 && (suggestions[0]?.kind === "command" || suggestions[0]?.kind === "subcommand");
+    const minViewportRows = isSlashSuggestions ? 1 : 3;
+    const availableForPopup = Math.max(0, rows - headerRows - composerRows - footerRows - minViewportRows - 2);
+    const maxSuggestionItems = Math.max(0, Math.min(suggestions.length, availableForPopup));
+    let suggestionWindowStart = 0;
+    if (maxSuggestionItems > 0 && suggestions.length > maxSuggestionItems) {
+      const half = Math.floor(maxSuggestionItems / 2);
+      suggestionWindowStart = Math.max(
+        0,
+        Math.min(suggestions.length - maxSuggestionItems, suggestionIdx - half)
+      );
+    }
+    const visibleSuggestions =
+      !activeModal && maxSuggestionItems > 0
+        ? suggestions.slice(suggestionWindowStart, suggestionWindowStart + maxSuggestionItems)
+        : [];
     const suggestionRows = visibleSuggestions.length > 0 ? visibleSuggestions.length + 2 : 0;
-    const viewportHeight = Math.max(3, rows - headerRows - suggestionRows - composerRows - footerRows);
+    const viewportHeight = Math.max(minViewportRows, rows - headerRows - suggestionRows - composerRows - footerRows);
 
     // 3. Scrollable Conversation Viewport
     const allLines = buildViewportLines(cols);
@@ -796,9 +811,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     if (suggestionRows > 0) {
       const boxW = Math.max(30, Math.min(cols - 2, 96));
       const isMention = visibleSuggestions[0]?.kind === "file" || visibleSuggestions[0]?.kind === "dir";
+      const rangeSuffix =
+        suggestions.length > visibleSuggestions.length
+          ? ` (${suggestionWindowStart + 1}-${suggestionWindowStart + visibleSuggestions.length} of ${suggestions.length})`
+          : isMention
+            ? ""
+            : ` (${suggestions.length})`;
       const rawPopTitle = isMention
-        ? ` PWD Mentions (${shortenPath(agent.getCwd())}) — Tab/Enter `
-        : ` Slash Commands — Enter to run · Tab to complete `;
+        ? ` PWD Mentions (${shortenPath(agent.getCwd())})${rangeSuffix} — Tab/Enter `
+        : ` Slash Commands${rangeSuffix} — Enter to run · Tab to complete `;
       const popTitle = truncateVisible(rawPopTitle, Math.max(10, boxW - 6));
       const ruleFill = Math.max(1, boxW - visibleWidth(popTitle) - 3);
       frame.push(` ${STYLE.dim}╭─${STYLE.cyan}${popTitle}${STYLE.reset}${STYLE.dim}${"─".repeat(ruleFill)}╮${STYLE.reset}`);
@@ -807,7 +828,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       const descColW = Math.max(8, boxW - labelColW - 6);
 
       visibleSuggestions.forEach((s, idx) => {
-        const selected = idx === suggestionIdx;
+        const selected = suggestionWindowStart + idx === suggestionIdx;
         const prefix = selected ? "▸" : " ";
         const icon =
           s.kind === "dir" ? " [dir] " : s.kind === "file" ? " " : s.kind === "subcommand" ? " ↳ " : " ";

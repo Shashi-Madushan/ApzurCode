@@ -196,7 +196,6 @@ export function getSuggestionsForInput(
       return SLASH_COMMANDS.map((cmd) => ({ cmd, score: fuzzyScore(cmdQuery, cmd.name) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, limit)
         .map(({ cmd }) => ({
           kind: "command",
           label: cmd.name,

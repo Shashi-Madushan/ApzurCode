@@ -84,7 +84,9 @@ describe("PWD-Aware Suggestions & @Mentions", () => {
 
       const index = new WorkspacePathIndex();
 
-      // 1. Slash command suggestion
+      // 1. Slash command suggestion (typing "/" returns ALL commands, not capped)
+      const allCmds = getSuggestionsForInput("/", 1, tmp, index);
+      expect(allCmds.length).toBeGreaterThanOrEqual(15);
       const cmdSugs = getSuggestionsForInput("/mo", 3, tmp, index);
       expect(cmdSugs.some((s) => s.label === "/model")).toBe(true);
       expect(cmdSugs.some((s) => s.label === "/mode")).toBe(true);
