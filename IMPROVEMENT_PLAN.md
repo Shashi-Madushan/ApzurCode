@@ -104,7 +104,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 
 | ID | Sev | Finding | Evidence | Fix | Status |
 | :-- | :-- | :--- | :--- | :--- | :--- |
-| E1 | P2 | No integration or evaluation suite. Every test mocks `fetch`; the compaction probes and edit-format matrix in PRD §7 were never built, so agent quality cannot be measured across models. | `tests/unit/` | Fake-provider server, probe suite, model matrix | Phase 6 |
+| E1 | P2 | No integration or evaluation suite. Every test mocks `fetch`; the compaction probes and edit-format matrix in PRD §7 were never built, so agent quality cannot be measured across models. | `tests/unit/` | Fake-provider HTTP server, compaction and repair probes, edit-format matrix | Partial: `tests/integration/`; a matrix across real models still open |
 | E2 | P3 | Sessions have no title or summary index, no cross-session search, and entries carry no schema version. | `src/session/store.ts:15-29, 55-59` | Session index, versioned entries | Phase 7 |
 | E3 | P3 | No cost accounting, tracing or telemetry. | None present | Token ledger `~/.apzur/usage.jsonl` with summaries; cost and tracing open | Partial |
 | E4 | P3 | Docs drift: README and PRD still reference `agent-loop.ts`, `rate-limiter.ts` and `forge`; `engines.node >= 22.6` predates default type stripping. | `README.md`, `package.json` | README memory and tool sections updated here; the rest in Phase 6 | This branch (partial) |

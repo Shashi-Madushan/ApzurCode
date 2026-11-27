@@ -292,6 +292,9 @@ Run the test suite:
 bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 ```
 
+### Integration tests
+`bun run test:integration` runs the real `Agent` against a scripted local HTTP server that speaks the OpenAI streaming protocol (`tests/integration/harness.ts`), with real tools in a temp workspace. It covers multi-step edit flows, plan-mode refusal, truncated tool calls, 429 failover, the loop guard, subagent delegation, compaction probes (planted facts must reach the summarizer and survive), overflow recovery, orphaned tool-call repair and an edit-format matrix. No API keys or network are needed.
+
 ## Brand assets
 
 `assets/logo-dark.svg`, `assets/logo-light.svg` and `assets/icon.svg` hold the logo, its light-background version and the small icon. The terminal wordmark is a pixel grid in `src/config/branding.ts`.

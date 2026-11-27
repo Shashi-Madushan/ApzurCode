@@ -13,6 +13,7 @@
     "start:node": "node bin/apzur.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "test:integration": "bun test tests/integration",
     "check": "tsc --noEmit && bun test"
   },
   "engines": {

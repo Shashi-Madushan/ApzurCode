@@ -206,13 +206,12 @@ export const DEFAULT_LIMITS: LimitsConfig = {
 };
 
 export function mergeLimits(base: LimitsConfig, override?: PartialLimitsConfig): LimitsConfig {
-  if (!override) return base;
   return {
-    agent: { ...base.agent, ...(override.agent ?? {}) },
-    compaction: { ...base.compaction, ...(override.compaction ?? {}) },
-    memory: { ...base.memory, ...(override.memory ?? {}) },
-    tools: { ...base.tools, ...(override.tools ?? {}) },
-    router: { ...base.router, ...(override.router ?? {}) },
-    tui: { ...base.tui, ...(override.tui ?? {}) },
+    agent: { ...base.agent, ...(override?.agent ?? {}) },
+    compaction: { ...base.compaction, ...(override?.compaction ?? {}) },
+    memory: { ...base.memory, ...(override?.memory ?? {}) },
+    tools: { ...base.tools, ...(override?.tools ?? {}) },
+    router: { ...base.router, ...(override?.router ?? {}) },
+    tui: { ...base.tui, ...(override?.tui ?? {}) },
   };
 }
