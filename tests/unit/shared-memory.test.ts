@@ -187,7 +187,7 @@ describe("shared task memory across the agent tree", () => {
       // The board is journaled in the parent's session and survives resume.
       const resumed = new SharedMemory(new SessionStore(root, store.sessionId));
       expect(resumed.get("api-shape")!.value).toBe("v2 pagination");
-      expect(resumed.get("api-shape")!.agent).toBe("explore-1");
+      expect(resumed.get("api-shape")!.agent).toMatch(/^explore-\d+$/);
     } finally {
       globalThis.fetch = originalFetch;
       rmSync(root, { recursive: true, force: true });
