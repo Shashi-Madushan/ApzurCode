@@ -37,6 +37,13 @@ def session(cols, rows, steps, extra=()):
     for kind, arg, wait in steps:
         if kind == "type":
             os.write(fd, arg.encode())
+        elif kind == "click":
+            tmp = os.path.join(OUT, "_click.ansi")
+            open(tmp, "wb").write(bytes(buf))
+            found = subprocess.run(["bun", os.path.join(ROOT, "scripts/screenshots/find.ts"), tmp, str(cols), str(rows), arg], capture_output=True, text=True)
+            assert found.returncode == 0, "text not on screen: " + arg
+            x, y = found.stdout.split()
+            os.write(fd, ("\x1b[<0;%s;%sM\x1b[<0;%s;%sm" % (int(x) + 2, y, int(x) + 2, y)).encode())
         elif kind == "shot":
             open(os.path.join(OUT, arg + ".ansi"), "wb").write(bytes(buf))
         pump(wait)
@@ -76,6 +83,25 @@ try:
             ("type", "\x1b", 0.4),
             ("type", "/providers\r", 0.8),
             ("shot", "providers", 0.1),
+        ],
+    )
+    session(
+        120,
+        34,
+        [
+            ("type", "add a retry to fetchUser", 0.3),
+            ("type", "\r", 4.0),
+            ("click", "Always this session", 3.0),
+            ("shot", "click-permission", 0.1),
+        ],
+    )
+    session(
+        120,
+        34,
+        [
+            ("type", "\x10", 0.8),
+            ("click", "auto/fast", 1.0),
+            ("shot", "click-picker", 0.1),
         ],
     )
     session(70, 28, [("shot", "narrow", 0.2)])

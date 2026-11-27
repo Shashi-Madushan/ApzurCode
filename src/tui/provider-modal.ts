@@ -231,6 +231,7 @@ export function renderProviderManagerModal(
       title: `Provider & API Key Manager`,
       subtitle: `${tab1}   ${tab2}   ${STYLE.dim}(Tab to switch)${STYLE.reset}`,
       lines: ["", ...rowsOut, ...confirmLines, ...statusLine],
+      hits: slice.map((_, i) => ({ line: 1 + i, index: start + i })),
       footer: "Enter/k: Set Key · a: Add · e: Edit · t: Test · Space: On/Off · d: Delete/Clear · m: Models · Esc: Close",
     };
   }
@@ -262,6 +263,7 @@ export function renderProviderManagerModal(
       ...chainLines,
       ...statusLine,
     ],
+    hits: chain.map((_, idx) => ({ line: 3 + idx, index: idx })),
     footer: "↑/↓ move · [ / ] reorder priority · a: Add Model · d/Del: Remove · Tab: Providers · Esc: Close",
   };
 }

@@ -2,7 +2,7 @@ import type { SessionSummary } from "../session/store.ts";
 import type { PermissionMode } from "../core/types.ts";
 import type { PermissionRequest } from "../tools/permissions.ts";
 import { formatRelativeAge } from "./format.ts";
-import type { OverlayBox } from "./modals.ts";
+import type { OverlayBox, PanelHit } from "./modals.ts";
 import type { ProviderManagerState } from "./provider-modal.ts";
 import { STYLE, wrapLine } from "./screen.ts";
 
@@ -65,6 +65,7 @@ export function buildPickerBox(modal: PickerModal, maxBody: number): OverlayBox 
     title: modal.title,
     subtitle: modal.subtitle,
     footer: modal.footer,
+    hits: slice.map((_, i) => ({ line: 2 + i, index: start + i })),
     lines: [
       `${STYLE.yellow}Search:${STYLE.reset} ${modal.query}${STYLE.dim}▌${STYLE.reset}`,
       "",
@@ -90,11 +91,25 @@ export function buildPermissionBox(modal: PermissionModal, cols: number, mode: P
   const summaryLines = wrapLine(modal.req.summary, innerW).slice(0, 6).map((line) => `${STYLE.bold}${line}${STYLE.reset}`);
   const render = (c: (typeof choices)[number], idx: number) =>
     idx === selected ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}` : `   ${c.color}${c.label}${STYLE.reset}`;
-  const choiceLines = innerW >= 62 ? [choices.map((c, i) => render(c, i)).join("  ")] : choices.map((c, i) => render(c, i));
+  const inline = innerW >= 62;
+  const choiceLines = inline ? [choices.map((c, i) => render(c, i)).join("  ")] : choices.map((c, i) => render(c, i));
+  const actions = ["once", "session", "deny"] as const;
+  const hits: PanelHit[] = [];
+  let offset = 0;
+  choices.forEach((c, i) => {
+    const width = 3 + c.label.length + (i === selected ? 1 : 0);
+    hits.push(
+      inline
+        ? { line: summaryLines.length, index: i, action: actions[i], fromCol: offset, toCol: offset + width }
+        : { line: summaryLines.length + i, index: i, action: actions[i] }
+    );
+    offset += width + 2;
+  });
 
   return {
     title: `Permission required · ${modal.req.toolName} · ${mode}`,
     lines: [...summaryLines, ...choiceLines],
+    hits,
     footer: "←/→ + Enter · y / a / n · Esc to deny",
   };
 }
@@ -132,6 +147,7 @@ export function buildSessionsBox(modal: SessionsModal, maxBody: number, currentS
   }
 
   return {
+    hits: slice.map((_, i) => ({ line: 2 + i, index: start + i })),
     title: `Session History Manager (${modal.sessions.length} saved)`,
     subtitle: "↑/↓ move · Space: toggle select · a: select all · d/Del: delete selected · Enter: resume",
     lines,

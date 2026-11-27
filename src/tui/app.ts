@@ -31,7 +31,7 @@ import {
 import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
 import { buildSuggestionPopup } from "./suggestion-popup.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
-import { dockOverlay, PANEL_CHROME_ROWS, type OverlayBox } from "./modals.ts";
+import { dockOverlay, hitAt, PANEL_CHROME_ROWS, panelGeometry, type OverlayBox, type PanelGeometry } from "./modals.ts";
 import {
   createProviderManagerState,
   handleProviderManagerKey,
@@ -80,6 +80,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let shared = new SharedMemory(store, config.limits.memory);
 
   let activeModal: ActiveModal | null = null;
+  let lastPanel: { box: OverlayBox; geom: PanelGeometry } | null = null;
+  let lastPopup: { top: number; windowStart: number; count: number } | null = null;
   let blocks: ChatBlock[] = [
     {
       kind: "system",
@@ -462,6 +464,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     }
     frame.push(...visible);
 
+    lastPopup = visibleSuggestions.length > 0 ? { top: frame.length, windowStart: suggestionWindowStart, count: visibleSuggestions.length } : null;
     frame.push(
       ...buildSuggestionPopup({
         visible: visibleSuggestions,
@@ -518,6 +521,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     let finalFrame = frame;
     let showCursor: { row: number; col: number } | undefined = activeModal ? undefined : { row: cursorRow, col: cursorCol };
 
+    lastPanel = null;
     if (activeModal) {
       const dockEnd = rows - footerRows - composerRows;
       const maxBody = Math.max(3, dockEnd - headerRows - 2 - PANEL_CHROME_ROWS);
@@ -526,7 +530,10 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       else if (activeModal.kind === "permission") box = buildPermissionBox(activeModal, cols, permissions.getMode());
       else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, maxBody);
       else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, maxBody, store.sessionId);
-      if (box) finalFrame = dockOverlay(frame, cols, dockEnd, maxBody, box);
+      if (box) {
+        lastPanel = { box, geom: panelGeometry(box, dockEnd, maxBody) };
+        finalFrame = dockOverlay(frame, cols, dockEnd, maxBody, box);
+      }
     }
 
     screen.flushFrame(finalFrame, showCursor);
@@ -683,9 +690,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         const filtered = filterPickerItems(activeModal);
         if (ev.type === "escape") {
           activeModal = null;
-        } else if (ev.type === "up") {
+        } else if (ev.type === "up" || (ev.type === "wheel" && ev.direction === "up")) {
           activeModal.selectedIdx = Math.max(0, activeModal.selectedIdx - 1);
-        } else if (ev.type === "down") {
+        } else if (ev.type === "down" || (ev.type === "wheel" && ev.direction === "down")) {
           activeModal.selectedIdx = Math.min(Math.max(0, filtered.length - 1), activeModal.selectedIdx + 1);
         } else if (ev.type === "backspace") {
           activeModal.query = activeModal.query.slice(0, -1);
@@ -775,9 +782,42 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       });
     };
 
+    const handleClick = async (col: number, row: number) => {
+      if (activeModal) {
+        const hit = lastPanel ? hitAt(lastPanel.box, lastPanel.geom, row, col) : null;
+        if (!hit) return;
+        if (activeModal.kind === "permission" && hit.action) {
+          await handleModalKey({ type: "char", text: hit.action === "once" ? "y" : hit.action === "session" ? "a" : "n" });
+        } else if (activeModal.kind === "picker") {
+          activeModal.selectedIdx = hit.index;
+          await handleModalKey({ type: "enter" });
+        } else if (activeModal.kind === "sessions" && !activeModal.confirmDelete) {
+          if (activeModal.selectedIdx === hit.index) await handleModalKey({ type: "enter" });
+          else activeModal.selectedIdx = hit.index;
+        } else if (activeModal.kind === "providers" && !activeModal.state.submode) {
+          if (activeModal.state.tab === "providers") activeModal.state.selectedIdx = hit.index;
+          else activeModal.state.fallbackIdx = hit.index;
+        }
+        scheduleRender();
+        return;
+      }
+      if (lastPopup && suggestions.length > 0) {
+        const line = row - lastPopup.top - 1;
+        if (line >= 0 && line < lastPopup.count) {
+          suggestionIdx = lastPopup.windowStart + line;
+          applySuggestion(suggestions[suggestionIdx]!);
+          scheduleRender();
+        }
+      }
+    };
+
     const onStdin = async (buf: Buffer) => {
       const keyEvents = parseRawInput(buf);
       for (const ev of keyEvents) {
+        if (ev.type === "click") {
+          await handleClick(ev.x - 1, ev.y - 1);
+          continue;
+        }
         if (ev.type === "ctrl" && ev.key === "c") {
           if (isStreaming) {
             cancelPendingPermissions();

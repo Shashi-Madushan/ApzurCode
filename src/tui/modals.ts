@@ -1,10 +1,42 @@
 import { padRightVisible, STYLE, truncateVisible, visibleWidth } from "./screen.ts";
 
+/** A clickable spot inside a panel body: `line` indexes `OverlayBox.lines`; columns are relative to the body text. */
+export interface PanelHit {
+  line: number;
+  index: number;
+  fromCol?: number;
+  toCol?: number;
+  action?: "once" | "session" | "deny";
+}
+
 export interface OverlayBox {
   title: string;
   subtitle?: string;
   lines: string[];
   footer?: string;
+  hits?: PanelHit[];
+}
+
+export interface PanelGeometry {
+  /** Row (0-based) of the first body line. */
+  bodyStart: number;
+  bodyCount: number;
+}
+
+export function panelGeometry(box: OverlayBox, dockEnd: number, maxBody: number): PanelGeometry {
+  const bodyCount = Math.min(box.lines.length, Math.max(1, maxBody));
+  const height = 2 + (box.subtitle ? 1 : 0) + bodyCount;
+  return { bodyStart: Math.max(0, dockEnd - height) + 1 + (box.subtitle ? 1 : 0), bodyCount };
+}
+
+/** Finds the hit under a click (0-based screen row and column), or null. */
+export function hitAt(box: OverlayBox, geom: PanelGeometry, row: number, col: number): PanelHit | null {
+  const line = row - geom.bodyStart;
+  if (line < 0 || line >= geom.bodyCount) return null;
+  const bodyCol = col - 2;
+  return (
+    box.hits?.find((h) => h.line === line && (h.fromCol === undefined || (bodyCol >= h.fromCol && bodyCol < (h.toCol ?? Infinity)))) ?? null
+  );
 }
 
 /** Rows a docked panel spends on its border, plus the subtitle line when there is one. */

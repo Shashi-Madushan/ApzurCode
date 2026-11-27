@@ -15,6 +15,7 @@ export type KeyEvent =
   | { type: "pagedown" }
   | { type: "ctrl"; key: string }
   | { type: "wheel"; direction: "up" | "down" }
+  | { type: "click"; x: number; y: number }
   | { type: "paste"; text: string };
 
 /**
@@ -34,7 +35,7 @@ export function parseRawInput(buf: Buffer): KeyEvent[] {
   }
 
   // SGR Mouse events: \x1b[<button;x;yM or m
-  const sgrMouseRegex = /\x1b\[<(\d+);\d+;\d+[Mm]/g;
+  const sgrMouseRegex = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g;
   if (sgrMouseRegex.test(str)) {
     sgrMouseRegex.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -42,6 +43,7 @@ export function parseRawInput(buf: Buffer): KeyEvent[] {
       const code = Number(m[1]);
       if (code === 64) events.push({ type: "wheel", direction: "up" });
       else if (code === 65) events.push({ type: "wheel", direction: "down" });
+      else if (code === 0 && m[4] === "M") events.push({ type: "click", x: Number(m[2]), y: Number(m[3]) });
     }
     return events;
   }

@@ -356,3 +356,45 @@ describe("slash commands", () => {
     expect(said[4]!.text).toContain('Unknown command "/nope"');
   });
 });
+
+describe("mouse support", () => {
+  test("parser turns SGR left presses into clicks and keeps wheel events", async () => {
+    const { parseRawInput } = await import("../../src/tui/keyparser.ts");
+    expect(parseRawInput(Buffer.from("\x1b[<0;12;7M"))).toEqual([{ type: "click", x: 12, y: 7 }]);
+    expect(parseRawInput(Buffer.from("\x1b[<0;12;7m"))).toEqual([]);
+    expect(parseRawInput(Buffer.from("\x1b[<64;1;1M"))).toEqual([{ type: "wheel", direction: "up" }]);
+    expect(parseRawInput(Buffer.from("\x1b[<2;5;5M"))).toEqual([]);
+  });
+
+  test("permission choices are hit-testable on one line and when stacked", async () => {
+    const { hitAt, panelGeometry } = await import("../../src/tui/modals.ts");
+    const req = { toolName: "bash", mutating: true, summary: "bash(ls)", ruleKey: "bash(ls)" };
+    const modal = { kind: "permission" as const, req, selectedIdx: 0, resolve: () => undefined };
+
+    const wide = buildPermissionBox(modal, 120, "manual");
+    const geomW = panelGeometry(wide, 20, 8);
+    const row = geomW.bodyStart + 1;
+    expect(hitAt(wide, geomW, row, 2 + 4)?.action).toBe("once");
+    expect(hitAt(wide, geomW, row, 2 + 24)?.action).toBe("session");
+    expect(hitAt(wide, geomW, row, 2 + 100)).toBeNull();
+    expect(hitAt(wide, geomW, geomW.bodyStart - 1, 6)).toBeNull();
+
+    const narrow = buildPermissionBox(modal, 40, "manual");
+    const geomN = panelGeometry(narrow, 20, 8);
+    expect(hitAt(narrow, geomN, geomN.bodyStart + 3, 5)?.action).toBe("deny");
+  });
+
+  test("picker rows map clicks to the filtered item index", async () => {
+    const { hitAt, panelGeometry } = await import("../../src/tui/modals.ts");
+    const items = Array.from({ length: 30 }, (_, i) => ({ label: `m${i}`, detail: "", searchText: `m${i}`, value: i }));
+    const modal = {
+      kind: "picker" as const, title: "t", subtitle: "s", footer: "f", query: "", selectedIdx: 20, items, onAction: () => undefined,
+    };
+    const box = buildPickerBox(modal, 10);
+    const geom = panelGeometry(box, 30, 10);
+    const first = box.hits![0]!;
+    const hit = hitAt(box, geom, geom.bodyStart + first.line, 8);
+    expect(hit?.index).toBe(first.index);
+    expect(first.index).toBeGreaterThan(10);
+  });
+});

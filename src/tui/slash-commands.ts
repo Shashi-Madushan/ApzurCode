@@ -35,7 +35,7 @@ export interface SlashHost {
 const MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
 
 export const HELP_TEXT = [
-  "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll) · Alt+Enter (newline)",
+  "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll) · Click (choose in panels, fill suggestions) · Alt+Enter (newline)",
   "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
   "Commands: /model  /provider  /router  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
 ].join("\n");
