@@ -17,6 +17,8 @@ render permission docs/images/tui-permission.svg 120 34 "azli — permission pro
 render conversation docs/images/tui-conversation.svg 120 34 "azli — edit and verify"
 render model-picker docs/images/tui-model-picker.svg 120 34 "azli — model picker"
 render providers docs/images/tui-providers.svg 120 34 "azli — providers"
+render aidlc-questions docs/images/tui-aidlc-questions.svg 120 34 "azli — AI-DLC questions"
+render aidlc-gate docs/images/tui-aidlc-gate.svg 120 34 "azli — AI-DLC approval gate"
 render narrow docs/images/tui-narrow.svg 70 28 "azli — narrow terminal"
 
 rm -rf "$work"

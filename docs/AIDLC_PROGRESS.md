@@ -43,11 +43,12 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - [x] Request Changes loop, resume mid-unit, and resume of a Phase 2 state file
 - [x] Live TUI check with two units
 
-### Phase 4: polish
-- [ ] TUI gate and question panels (click to answer)
-- [ ] Headless `--aidlc` with `--auto-approve` (every auto-approval logged)
-- [ ] README and screenshots
-- [ ] Per-project stage overrides in `.apzur/aidlc/`
+### Phase 4: polish (done)
+- [x] Write scope: file-editing tools (write_file, edit_file, multi_edit) can only write inside `aidlc-docs/` during every stage except Code Generation; `bash` is not restricted
+- [x] TUI gate and question panels (letter, arrows or click; Other and free text use a typing box; Esc cancels the run)
+- [x] Headless `--aidlc` with `--auto-approve`, every auto decision marked in the audit
+- [x] Per-project and global stage prompt overrides (`.apzur/aidlc/<stage-id>.md`, `<stage-id>.plan.md`); routing instructions always kept
+- [x] README section, screenshots (`tui-aidlc-questions.svg`, `tui-aidlc-gate.svg`), `/aidlc` in the `/` menu
 
 ## Decisions
 - Questions go in `aidlc-docs/<stage>-questions.md` with A/B/C/Other options and an `[Answer]:` tag, as in 1.x.
@@ -68,4 +69,4 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - Phase 2 notes: routing lines are the contract between stages (a missing line means run, except reverse-engineering which skips). In 1.x, Units Generation requires Application Design; here units can still run when design is skipped, and the routing decision is the user's call at the Workflow Planning gate. Prompts for user-stories and units-generation follow the 1.x detail files; application-design and reverse-engineering prompts are written from the core workflow and not yet compared to their detail files.
 - Phase 3 done: 205 tests pass, tsc clean, live pty run built two units (api, worker) and ran build-and-test; real code files landed in the workspace root, docs in aidlc-docs.
 - Phase 3 notes: functional-design, nfr-requirements, nfr-design and infrastructure-design skip by default unless Workflow Planning routes them to run; code-generation and build-and-test always run. Operations is a placeholder, as in 1.x. Construction prompts follow functional-design, code-generation and build-and-test from the 1.x detail files; nfr and infrastructure prompts come from the core workflow.
-- Open risks: write scope is still only stated in prompts, not enforced; no real-model run yet.
+- Phase 4 done: 222 tests pass, tsc clean, live pty runs of the panels and a headless run against the scripted provider. Remaining: a run against a real model, `bash` is outside the write scope, and Operations stays a placeholder.

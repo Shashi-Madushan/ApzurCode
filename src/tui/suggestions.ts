@@ -50,6 +50,7 @@ const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/sessions", description: "Manage session history: browse, resume, or multi-select & delete" },
   { name: "/resume", description: "Open session manager to resume or delete saved sessions" },
   { name: "/agents", description: "List subagent profiles and custom commands" },
+  { name: "/aidlc", description: "Run the AI-DLC workflow: /aidlc <request> or /aidlc resume" },
   { name: "/rewind", description: "Restore pre-edit file snapshots from the last turn" },
   { name: "/memory", description: "Inspect loaded AGENTS.md and MEMORY.md" },
   { name: "/init", description: "Create a starter AGENTS.md in the current directory" },

@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1044" height="670" viewBox="0 0 1044 670" role="img" aria-label="azli — AI-DLC approval gate">
+<rect width="1044" height="670" rx="10" fill="#0f1218" stroke="#2a3140"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+<text x="522" y="24" fill="#6b7686" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" text-anchor="middle">azli — AI-DLC approval gate</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14">
+<rect x="68.4" y="58" width="9.0" height="18" fill="rgb(182,216,254)"/>
+<rect x="93.6" y="58" width="17.4" height="18" fill="rgb(182,216,254)"/>
+<rect x="127.2" y="58" width="9.0" height="18" fill="rgb(182,216,254)"/>
+<rect x="186.0" y="58" width="17.4" height="18" fill="rgb(182,216,254)"/>
+<rect x="211.2" y="58" width="17.4" height="18" fill="rgb(182,216,254)"/>
+<rect x="244.8" y="58" width="17.4" height="18" fill="rgb(182,216,254)"/>
+<rect x="270.0" y="58" width="17.4" height="18" fill="rgb(182,216,254)"/>
+<rect x="312.0" y="58" width="9.0" height="18" fill="rgb(182,216,254)"/>
+<rect x="43.2" y="76" width="9.0" height="18" fill="rgb(155,199,253)"/>
+<rect x="68.4" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="93.6" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="127.2" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="177.6" y="76" width="9.0" height="18" fill="rgb(155,199,253)"/>
+<rect x="211.2" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="244.8" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="270.0" y="76" width="17.4" height="18" fill="rgb(155,199,253)"/>
+<rect x="34.8" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="68.4" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="93.6" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="127.2" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="160.8" y="94" width="9.0" height="18" fill="rgb(128,183,252)"/>
+<rect x="211.2" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="244.8" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="270.0" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
+<rect x="93.6" y="112" width="17.4" height="18" fill="rgb(101,166,251)"/>
+<rect x="93.6" y="130" width="17.4" height="18" fill="rgb(74,150,250)"/>
+<rect x="18.0" y="472" width="286.2" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="490" width="1008.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="508" width="1008.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="526" width="17.4" height="18" fill="rgb(28,28,28)"/>
+<rect x="34.8" y="526" width="227.4" height="18" fill="rgb(0,95,135)"/>
+<rect x="261.6" y="526" width="765.0" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="544" width="1008.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="562" width="513.0" height="18" fill="rgb(28,28,28)"/>
+<text x="43.2" y="71" fill="rgb(196,224,255)" textLength="33.6" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀</text>
+<text x="76.8" y="71" fill="rgb(182,216,254)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="93.6" y="71" fill="rgb(196,224,255)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
+<text x="135.6" y="71" fill="rgb(182,216,254)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="152.4" y="71" fill="rgb(196,224,255)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀▀</text>
+<text x="211.2" y="71" fill="rgb(196,224,255)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="244.8" y="71" fill="rgb(196,224,255)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="270.0" y="71" fill="rgb(196,224,255)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="286.8" y="71" fill="rgb(182,216,254)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="295.2" y="71" fill="rgb(196,224,255)" textLength="25.2" lengthAdjust="spacing" xml:space="preserve">▀▀▀</text>
+<text x="345.6" y="71" fill="rgb(56,158,250)" textLength="134.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Apzur Code 0.2.0</text>
+<text x="622.8" y="71" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="648.0" y="71" fill="rgb(115,125,140)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">Model:</text>
+<text x="723.6" y="71" fill="rgb(229,231,235)" textLength="84.0" lengthAdjust="spacing" xml:space="preserve">demo-model</text>
+<text x="816.0" y="71" fill="rgb(156,163,175)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">(demo)</text>
+<text x="34.8" y="89" fill="rgb(155,199,253)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="43.2" y="89" fill="rgb(169,208,254)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
+<text x="93.6" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="127.2" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="169.2" y="89" fill="rgb(155,199,253)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="177.6" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="211.2" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="244.8" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="270.0" y="89" fill="rgb(169,208,254)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="345.6" y="89" fill="rgb(229,231,235)" textLength="252.0" lengthAdjust="spacing" xml:space="preserve">/private/tmp/apzur-demo/my-app</text>
+<text x="622.8" y="89" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="648.0" y="89" fill="rgb(115,125,140)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">Mode:</text>
+<text x="723.6" y="89" fill="rgb(52,211,153)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">●</text>
+<text x="740.4" y="89" fill="rgb(210,218,228)" textLength="100.8" lengthAdjust="spacing" xml:space="preserve">Accept Edits</text>
+<text x="34.8" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="68.4" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="93.6" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="127.2" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="152.4" y="107" fill="rgb(128,183,252)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
+<text x="160.8" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="211.2" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="244.8" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="270.0" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="345.6" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Session:</text>
+<text x="421.2" y="107" fill="rgb(156,163,175)" textLength="117.6" lengthAdjust="spacing" xml:space="preserve">sess_mwz7fu27_</text>
+<text x="622.8" y="107" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="648.0" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Context:</text>
+<text x="723.6" y="107" fill="rgb(75,85,99)" textLength="84.0" lengthAdjust="spacing" xml:space="preserve">──────────</text>
+<text x="816.0" y="107" fill="rgb(156,163,175)" textLength="134.4" lengthAdjust="spacing" xml:space="preserve">2.3K/128.0K (2%)</text>
+<text x="43.2" y="125" fill="rgb(115,175,252)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
+<text x="93.6" y="125" fill="rgb(115,175,252)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
+<text x="152.4" y="125" fill="rgb(115,175,252)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀▀</text>
+<text x="219.6" y="125" fill="rgb(115,175,252)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
+<text x="270.0" y="125" fill="rgb(115,175,252)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="345.6" y="125" fill="rgb(115,125,140)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">Ready:</text>
+<text x="421.2" y="125" fill="rgb(156,163,175)" textLength="92.4" lengthAdjust="spacing" xml:space="preserve">3 providers</text>
+<text x="622.8" y="125" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="648.0" y="125" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Compact:</text>
+<text x="723.6" y="125" fill="rgb(156,163,175)" textLength="184.8" lengthAdjust="spacing" xml:space="preserve">auto/long (auto @ 75%)</text>
+<text x="93.6" y="143" fill="rgb(88,158,251)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
+<text x="118.8" y="143" fill="rgb(56,158,250)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">C</text>
+<text x="135.6" y="143" fill="rgb(56,158,250)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">O</text>
+<text x="152.4" y="143" fill="rgb(56,158,250)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">D</text>
+<text x="169.2" y="143" fill="rgb(56,158,250)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">E</text>
+<text x="186.0" y="143" fill="rgb(125,235,248)" textLength="134.4" lengthAdjust="spacing" xml:space="preserve">████████████████</text>
+<text x="18.0" y="179" fill="#d6deeb" textLength="235.2" lengthAdjust="spacing" xml:space="preserve">Writing Workspace Detection.</text>
+<text x="18.0" y="215" fill="#98c379" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">✓</text>
+<text x="34.8" y="215" fill="#d6deeb" textLength="848.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">write_file {"path":"aidlc-docs/inception/workspace-detection.md","content":"# Workspace Detection\n\n</text>
+<text x="891.6" y="215" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(0.00s)</text>
+<text x="18.0" y="233" fill="#d6deeb" textLength="235.2" lengthAdjust="spacing" xml:space="preserve">Workspace Detection written.</text>
+<text x="18.0" y="269" fill="#d6deeb" textLength="688.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">AI-DLC · Reverse Engineering skipped — existing small app, no deep analysis needed</text>
+<text x="18.0" y="305" fill="#d6deeb" textLength="252.0" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">AI-DLC · Requirements Analysis</text>
+<text x="18.0" y="341" fill="#d6deeb" textLength="252.0" lengthAdjust="spacing" xml:space="preserve">Writing Requirements Analysis.</text>
+<text x="18.0" y="377" fill="#98c379" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">✓</text>
+<text x="34.8" y="377" fill="#d6deeb" textLength="848.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">write_file {"path":"aidlc-docs/requirements-analysis-questions.md","content":"# Questions\n\n## Quest</text>
+<text x="891.6" y="377" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(0.00s)</text>
+<text x="18.0" y="395" fill="#d6deeb" textLength="252.0" lengthAdjust="spacing" xml:space="preserve">Requirements Analysis written.</text>
+<text x="18.0" y="431" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯</text>
+<text x="34.8" y="431" fill="#d6deeb" textLength="596.4" lengthAdjust="spacing" xml:space="preserve">answered 1 question(s) in aidlc-docs/requirements-analysis-questions.md</text>
+<text x="18.0" y="467" fill="#d6deeb" textLength="252.0" lengthAdjust="spacing" xml:space="preserve">Writing Requirements Analysis.</text>
+<text x="18.0" y="485" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
+<text x="43.2" y="485" fill="#56b6c2" textLength="252.0" lengthAdjust="spacing" font-weight="700" xml:space="preserve">AI-DLC · Requirements Analysis</text>
+<text x="303.6" y="485" fill="#d6deeb" textLength="722.4" lengthAdjust="spacing" xml:space="preserve">─────────────────────────────────────────────────────────────────────────────────────╮</text>
+<text x="18.0" y="503" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="34.8" y="503" fill="#d6deeb" textLength="344.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Requirements Analysis is ready for review</text>
+<text x="1017.6" y="503" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="521" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="34.8" y="521" fill="#d6deeb" textLength="302.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">aidlc-docs/inception/requirements.md</text>
+<text x="1017.6" y="521" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="539" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="43.2" y="539" fill="#d6deeb" textLength="8.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯</text>
+<text x="60.0" y="539" fill="#98c379" textLength="201.6" lengthAdjust="spacing" font-weight="700" xml:space="preserve">[a] Approve and continue</text>
+<text x="1017.6" y="539" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="557" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="60.0" y="557" fill="#d6deeb" textLength="159.6" lengthAdjust="spacing" xml:space="preserve">[c] Request changes</text>
+<text x="1017.6" y="557" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="575" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╰─</text>
+<text x="43.2" y="575" fill="#56b6c2" textLength="478.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">↑/↓ + Enter · a approve · c changes · Esc cancels the run</text>
+<text x="530.4" y="575" fill="#d6deeb" textLength="495.6" lengthAdjust="spacing" xml:space="preserve">──────────────────────────────────────────────────────────╯</text>
+<text x="18.0" y="593" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
+<text x="43.2" y="593" fill="#56b6c2" textLength="50.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Prompt</text>
+<text x="102.0" y="593" fill="#56b6c2" textLength="924.0" lengthAdjust="spacing" xml:space="preserve">─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮</text>
+<text x="18.0" y="611" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="34.8" y="611" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯</text>
+<text x="1017.6" y="611" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="629" fill="#56b6c2" textLength="1008.0" lengthAdjust="spacing" xml:space="preserve">╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯</text>
+<text x="26.4" y="647" fill="#d6deeb" textLength="865.2" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C: exit</text>
+</g></svg>

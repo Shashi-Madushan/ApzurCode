@@ -107,6 +107,17 @@ try:
         ],
     )
     session(120, 34, [("type", "/", 0.6), ("wheel", "down", 0.5), ("shot", "wheel-suggest", 0.1)])
+    session(
+        120,
+        34,
+        [
+            ("type", "/aidlc add a retry to fetchUser\r", 5.0),
+            ("shot", "aidlc-questions", 0.1),
+            ("type", "b", 4.0),
+            ("shot", "aidlc-gate", 0.1),
+        ],
+        extra=("--permission-mode", "accept-edits"),
+    )
     session(70, 28, [("shot", "narrow", 0.2)])
 finally:
     server.kill()
