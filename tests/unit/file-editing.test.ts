@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDefaultConfig } from "../../src/config/settings.ts";
@@ -329,5 +329,162 @@ describe("error messages", () => {
     expect(res.ok).toBe(false);
     expect(res.output).toContain("matched 3 times (lines 1, 3, 5)");
     expect(get("a.txt")).toBe("k\nx\nk\ny\nk\n");
+  });
+});
+
+describe("typographic characters", () => {
+  test("straight quotes in old_string match curly quotes in the file, and the file's quote style is kept", async () => {
+    put("t.ts", "const t = \u201Chello\u201D;\n");
+    const res = await readThenEdit("t.ts", { old_string: 'const t = "hello";', new_string: 'const t = "bye";' });
+    expect(res.ok).toBe(true);
+    expect(res.output).toContain("typographic");
+    expect(get("t.ts")).toBe("const t = \u201Cbye\u201D;\n");
+  });
+
+  test("a fragment inside a line matches too, and apostrophes become curly apostrophes", async () => {
+    put("t.ts", "say(\u201Chi\u201D, 2) // it\u2019s fine\n");
+    const res = await readThenEdit("t.ts", { old_string: '"hi"', new_string: '"yo"' });
+    expect(res.ok).toBe(true);
+    expect(get("t.ts")).toBe("say(\u201Cyo\u201D, 2) // it\u2019s fine\n");
+    const res2 = await readThenEdit("t.ts", { old_string: "it's fine", new_string: "it's great" });
+    expect(res2.ok).toBe(true);
+    expect(get("t.ts")).toBe("say(\u201Cyo\u201D, 2) // it\u2019s great\n");
+  });
+
+  test("en and em dashes and non-breaking spaces are tolerated", async () => {
+    put("d.txt", "range 1\u20135\nfoo\u00A0bar\n");
+    expect((await readThenEdit("d.txt", { old_string: "range 1-5", new_string: "range 1-9" })).ok).toBe(true);
+    expect((await readThenEdit("d.txt", { old_string: "foo bar", new_string: "foo baz" })).ok).toBe(true);
+    expect(get("d.txt")).toBe("range 1-9\nfoo baz\n");
+  });
+
+  test("an ambiguous typographic match is refused and replace_all handles it", async () => {
+    put("t.ts", "a(\u201Cx\u201D)\nb(\u201Cx\u201D)\n");
+    const refused = await readThenEdit("t.ts", { old_string: '"x"', new_string: '"y"' });
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain("ignoring typographic quotes");
+    expect(get("t.ts")).toBe("a(\u201Cx\u201D)\nb(\u201Cx\u201D)\n");
+    const all = await readThenEdit("t.ts", { old_string: '"x"', new_string: '"y"', replace_all: true });
+    expect(all.ok).toBe(true);
+    expect(get("t.ts")).toBe("a(\u201Cy\u201D)\nb(\u201Cy\u201D)\n");
+  });
+});
+
+describe("recovery hints", () => {
+  test("a near miss shows the closest real lines with their numbers", async () => {
+    put("a.ts", "import x from 'x';\n\nfunction totalPrice(items) {\n  return items.length;\n}\n");
+    const res = await readThenEdit("a.ts", { old_string: "function totalPrices(item) {\n  return item.length;\n}", new_string: "x" });
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain("closest text in the file is at lines 3-5");
+    expect(res.output).toContain("function totalPrice(items) {");
+    expect(get("a.ts")).toContain("totalPrice(items)");
+  });
+
+  test("unrelated text gets no hint, only the re-read advice", async () => {
+    put("a.ts", "alpha\nbeta\n");
+    const res = await readThenEdit("a.ts", { old_string: "completely different content here", new_string: "x" });
+    expect(res.ok).toBe(false);
+    expect(res.output).not.toContain("closest text");
+    expect(res.output).toContain("read_file");
+  });
+
+  test("a block that matches several places ignoring indentation lists the lines", async () => {
+    put("a.ts", "    run();\n  run();\n");
+    const res = await readThenEdit("a.ts", { old_string: "\trun();", new_string: "go();" });
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain("matches 2 places ignoring indentation (lines 1, 2)");
+  });
+});
+
+describe("content-based staleness", () => {
+  test("a changed timestamp with identical content is not stale", async () => {
+    put("a.txt", "same\n");
+    const ctx = makeCtx();
+    await readFileTool.execute({ path: "a.txt" }, ctx);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, "a.txt"), later, later);
+    const res = await editFileTool.execute({ path: "a.txt", old_string: "same", new_string: "edited" }, ctx);
+    expect(res.ok).toBe(true);
+    expect(get("a.txt")).toBe("edited\n");
+  });
+
+  test("changed content is stale, even right after the agent's own write", async () => {
+    put("a.txt", "one\n");
+    const ctx = makeCtx();
+    await readFileTool.execute({ path: "a.txt" }, ctx);
+    expect((await editFileTool.execute({ path: "a.txt", old_string: "one", new_string: "two" }, ctx)).ok).toBe(true);
+    const later = new Date(Date.now() + 60_000);
+    put("a.txt", "three\n");
+    utimesSync(join(root, "a.txt"), later, later);
+    const res = await editFileTool.execute({ path: "a.txt", old_string: "three", new_string: "four" }, ctx);
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain("changed on disk");
+  });
+});
+
+describe("omission placeholders", () => {
+  const PLACEHOLDERS = ["// ... rest of the code ...", "# ... existing code ...", "/* ... unchanged ... */", "(rest of methods ...)", "// ... (same as before)"];
+
+  test("overwriting a file or creating one with a placeholder line is refused", async () => {
+    put("a.ts", "keep\n");
+    const ctx = makeCtx();
+    await readFileTool.execute({ path: "a.ts" }, ctx);
+    for (const line of PLACEHOLDERS) {
+      const res = await writeFileTool.execute({ path: "a.ts", content: `top();\n${line}\n` }, ctx);
+      expect(res.ok).toBe(false);
+      expect(res.output).toContain("placeholder");
+    }
+    expect(get("a.ts")).toBe("keep\n");
+    const created = await writeFileTool.execute({ path: "new.ts", content: "a();\n// ... rest of code ...\n" }, ctx);
+    expect(created.ok).toBe(false);
+  });
+
+  test("edit_file and multi_edit refuse a placeholder in new_string", async () => {
+    put("a.ts", "function f() {\n  one();\n  two();\n}\n");
+    const e = await readThenEdit("a.ts", { old_string: "  one();\n  two();", new_string: "  // ... existing code ...\n  three();" });
+    const m = await readThenEdit("a.ts", { edits: [{ old_string: "one();", new_string: "# ... rest of code ..." }] }, "multi");
+    for (const res of [e, m]) {
+      expect(res.ok).toBe(false);
+      expect(res.output).toContain("placeholder");
+    }
+    expect(get("a.ts")).toBe("function f() {\n  one();\n  two();\n}\n");
+  });
+
+  test("ordinary code and comments that merely contain dots are fine, and a placeholder already in the file may stay", async () => {
+    put("a.ts", "// ... rest of the code ...\nx();\n");
+    const ctx = makeCtx();
+    await readFileTool.execute({ path: "a.ts" }, ctx);
+    const keep = await editFileTool.execute({ path: "a.ts", old_string: "// ... rest of the code ...\nx();", new_string: "// ... rest of the code ...\ny();" }, ctx);
+    expect(keep.ok).toBe(true);
+    for (const safe of ['console.log("...rest of...");', "show('Loading...');", "// TODO: handle the remaining cases...", "const spread = [...rest, ...others];", "    ...", "# ..."]) {
+      const res = await writeFileTool.execute({ path: "ok.ts", content: `${safe}\n` }, ctx);
+      expect(res.ok).toBe(true);
+    }
+  });
+});
+
+describe("clean deletion", () => {
+  test("deleting a whole line without its newline does not leave a blank line", async () => {
+    put("a.txt", "a\nb\nc\n");
+    await readThenEdit("a.txt", { old_string: "b", new_string: "" });
+    expect(get("a.txt")).toBe("a\nc\n");
+  });
+
+  test("deleting text in the middle of a line leaves the line break alone", async () => {
+    put("a.txt", "x = 1; foo();\nnext\n");
+    await readThenEdit("a.txt", { old_string: "foo();", new_string: "" });
+    expect(get("a.txt")).toBe("x = 1; \nnext\n");
+  });
+
+  test("replace_all deletion removes every whole line cleanly", async () => {
+    put("a.txt", "keep\ndebug\nkeep\ndebug\nend\n");
+    await readThenEdit("a.txt", { old_string: "debug", new_string: "", replace_all: true });
+    expect(get("a.txt")).toBe("keep\nkeep\nend\n");
+  });
+
+  test("an old_string that already ends in a newline is not given extra deletion", async () => {
+    put("a.txt", "a\nb\n\nc\n");
+    await readThenEdit("a.txt", { old_string: "b\n", new_string: "" });
+    expect(get("a.txt")).toBe("a\n\nc\n");
   });
 });

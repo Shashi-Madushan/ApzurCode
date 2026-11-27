@@ -133,6 +133,7 @@ describe("path guard and edit safety", () => {
       expect(ok.ok).toBe(true);
       expect(readFileSync(file, "utf8")).toBe("1\n2\n");
 
+      writeFileSync(file, "1\n2 changed elsewhere\n", "utf8");
       ctx.fileState.set(file, 1);
       const stale = await editFileTool.execute({ path: "b.ts", old_string: "1", new_string: "9" }, ctx);
       expect(stale.ok).toBe(false);

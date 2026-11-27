@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { buildDiff } from "./diff.ts";
 import { applyEdit } from "./edit-core.ts";
+import { introducedPlaceholders, placeholderError } from "./omission.ts";
 import { detectEol, loadTextFile, readFirstError, writeFileAtomic } from "./file-io.ts";
 import { resolveWorkspacePath, recordFileState, staleFileError } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
@@ -10,7 +11,7 @@ export const buildSimpleDiff = buildDiff;
 export const editFileTool: ToolDefinition = {
   name: "edit_file",
   description:
-    "Surgically replace an exact string in an existing file (str_replace). Read the file with read_file first. old_string must match uniquely unless replace_all is true. Line endings, file mode and symlinks are preserved.",
+    "Surgically replace an exact string in an existing file (str_replace). Read the file with read_file first. old_string must match uniquely unless replace_all is true; include enough surrounding lines to be unique. Never use placeholders such as '// ... rest of code' in new_string. Line endings, file mode and symlinks are preserved.",
   mutating: true,
   parameters: {
     type: "object",
@@ -29,6 +30,9 @@ export const editFileTool: ToolDefinition = {
 
     if (!rawPath || !oldString) return { ok: false, output: "Error: path and non-empty old_string are required." };
     if (oldString === newString) return { ok: false, output: "Error: old_string and new_string are identical." };
+
+    const invented = introducedPlaceholders(oldString, newString);
+    if (invented.length > 0) return { ok: false, output: placeholderError(invented) };
 
     const guarded = resolveWorkspacePath(ctx, rawPath);
     if (!guarded.ok) return { ok: false, output: guarded.error };
@@ -52,7 +56,7 @@ export const editFileTool: ToolDefinition = {
 
     ctx.checkpoints.snapshotFile(ctx.sessionNodeId, fullPath);
     writeFileAtomic(fullPath, updated);
-    recordFileState(ctx, fullPath);
+    recordFileState(ctx, fullPath, updated);
 
     const diff = buildDiff(rawPath, original, updated);
     return {

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { buildDiff } from "./diff.ts";
 import { applyEdit } from "./edit-core.ts";
+import { introducedPlaceholders, placeholderError } from "./omission.ts";
 import { detectEol, loadTextFile, readFirstError, writeFileAtomic } from "./file-io.ts";
 import { recordFileState, resolveWorkspacePath, staleFileError } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
@@ -64,6 +65,8 @@ export const multiEditTool: ToolDefinition = {
         return { ok: false, output: `Error: edit #${i + 1} needs non-empty old_string and a new_string.` };
       }
       if (oldStr === newStr) return { ok: false, output: `Error: edit #${i + 1} old_string equals new_string.` };
+      const invented = introducedPlaceholders(oldStr, newStr);
+      if (invented.length > 0) return { ok: false, output: `Edit #${i + 1}: ${placeholderError(invented)}` };
       const outcome = applyEdit(working, norm(oldStr), norm(newStr), Boolean(all));
       if (!outcome.ok) return { ok: false, output: `Error in edit #${i + 1}: ${outcome.error} No changes written.` };
       working = outcome.text;
@@ -73,7 +76,7 @@ export const multiEditTool: ToolDefinition = {
 
     ctx.checkpoints.snapshotFile(ctx.sessionNodeId, fullPath);
     writeFileAtomic(fullPath, updated);
-    recordFileState(ctx, fullPath);
+    recordFileState(ctx, fullPath, updated);
 
     const diff = buildDiff(rawPath, original, updated);
     return {
