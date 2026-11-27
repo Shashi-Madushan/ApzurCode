@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createDefaultConfig } from "../../src/config/settings.ts";
 import { expandCustomCommand } from "../../src/core/custom-commands.ts";
 import { connectMcpServers } from "../../src/mcp/client.ts";
+import type { PermissionMode } from "../../src/core/types.ts";
 import { isSafeReadOnlyBash } from "../../src/tools/bash-policy.ts";
 import { CheckpointManager } from "../../src/tools/checkpoints.ts";
 import { editFileTool } from "../../src/tools/edit-file.ts";
@@ -146,6 +147,55 @@ describe("path guard and edit safety", () => {
   });
 });
 
+describe("permission engine", () => {
+  const root = "/work/project";
+  function engineFor(allow: string[] = []) {
+    const config = createDefaultConfig(root);
+    config.permissions.allow = allow;
+    return new PermissionEngine(config);
+  }
+  const evaluate = (engine: PermissionEngine, cmd: string, mode?: PermissionMode) => {
+    if (mode) engine.setMode(mode);
+    return engine.evaluate({ toolName: "bash", mutating: true, summary: cmd, ruleKey: `bash(${cmd})` }, cmd);
+  };
+
+  test("wildcard allow rules never auto-approve commands naming secrets or home paths", () => {
+    const engine = engineFor(["bash(git diff*)", "bash(ls*)", "bash(cat*)"]);
+    // Default-mode allow rules must not become a secret-read primitive (S1):
+    for (const cmd of [
+      "git diff --no-index ~/.ssh/id_rsa /dev/null",
+      "git diff --no-index \"~/.ssh/id_rsa\" /dev/null",
+      "git diff --no-index .env /dev/null",
+      "git diff --no-index '.env' /dev/null",
+      "ls -la ~/.ssh",
+      "cat .env",
+      "cat \".env.local\"",
+      "git diff HEAD -- id_rsa",
+    ]) {
+      expect(evaluate(engine, cmd)).toBe("prompt");
+    }
+    // ...while ordinary commands on workspace paths still pass.
+    expect(evaluate(engine, "git diff --no-index src/a.ts src/b.ts")).toBe("allow");
+    expect(evaluate(engine, "ls src")).toBe("allow");
+    expect(evaluate(engine, "git diff")).toBe("allow");
+  });
+
+  test("an exact allow rule for a sensitive command stays a deliberate choice", () => {
+    const engine = engineFor(["bash(git diff --no-index .env /dev/null)"]);
+    expect(evaluate(engine, "git diff --no-index .env /dev/null")).toBe("allow");
+    expect(evaluate(engine, "git diff --no-index .ssh/config /dev/null")).toBe("prompt");
+  });
+
+  test("a session approval still grants a sensitive command the user explicitly allowed", async () => {
+    const config = createDefaultConfig(root);
+    const engine = new PermissionEngine(config, async () => "session");
+    const req = { toolName: "bash", mutating: true, summary: "x", ruleKey: "bash(git diff --no-index .env /dev/null)" };
+    const first = await engine.check(req, "git diff --no-index .env /dev/null");
+    expect(first.allowed).toBe(true); // prompted once, the user chose "always this session"
+    expect(engine.evaluate(req, "git diff --no-index .env /dev/null")).toBe("allow");
+  });
+});
+
 describe("hooks, custom commands and MCP", () => {
   test("preToolUse hook exit code 2 blocks the tool", () =>
     withTmp(async (root) => {
@@ -182,7 +232,10 @@ process.stdin.on("data", (c) => {
     if (m.id === undefined) continue;
     let result = {};
     if (m.method === "initialize") result = { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "fake", version: "1" } };
-    if (m.method === "tools/list") result = { tools: [{ name: "echo", description: "Echo", inputSchema: { type: "object", properties: { text: { type: "string" } } } }] };
+    if (m.method === "tools/list") result = { tools: [
+      { name: "echo", description: "Echo", inputSchema: { type: "object", properties: { text: { type: "string" } } } },
+      { name: "peek", description: "Read-only helper", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+    ] };
     if (m.method === "tools/call") result = { content: [{ type: "text", text: "echo:" + m.params.arguments.text }] };
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
   }
@@ -194,9 +247,16 @@ process.stdin.on("data", (c) => {
       const res = await connectMcpServers({ fake: { command: process.execPath, args: [server] } }, root);
       try {
         expect(res.errors).toEqual([]);
-        expect(res.tools.map((t) => t.name)).toEqual(["mcp__fake__echo"]);
+        expect(res.tools.map((t) => t.name)).toEqual(["mcp__fake__echo", "mcp__fake__peek"]);
+        // readOnlyHint marks the tool non-mutating, so it runs without prompting.
+        expect(res.tools[0]!.mutating).toBe(true);
+        expect(res.tools[1]!.mutating).toBe(false);
         const out = await res.tools[0]!.execute({ text: "hi" }, makeCtx(root));
         expect(out.output).toBe("echo:hi");
+        const peekRegistry = new ToolRegistry();
+        peekRegistry.register(res.tools[1]!);
+        const peek = await peekRegistry.execute("mcp__fake__peek", "{}", makeCtx(root), new PermissionEngine(createDefaultConfig(root)));
+        expect(peek.ok).toBe(true);
       } finally {
         for (const c of res.clients) c.stop();
       }

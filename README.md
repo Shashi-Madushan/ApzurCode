@@ -130,7 +130,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `/compact [focus]` | Trigger structured context compaction immediately with optional focus guidance |
 | `/context` | Print live token count, effective window, and total session tokens |
 | `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
-| `/memory` | Show loaded `AGENTS.md` and `MEMORY.md` paths and contents |
+| `/memory` | Show loaded `AGENTS.md`, `USER.md`, and `MEMORY.md` paths and contents |
 | `/init` | Generate a starter `AGENTS.md` in the workspace root |
 | `/clear` | Start a fresh session |
 | `/help` | Display shortcuts and command reference |
@@ -148,9 +148,18 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `glob` | No | `pattern`, `cwd?`, `limit?` | `.gitignore`-aware recursive file search sorted by modification time (newest first) |
 | `grep` | No | `pattern`, `path?`, `case_insensitive?`, `limit?` | `.gitignore`-aware regex search skipping binary files and files over the size cap |
 | `bash` | Yes* | `command`, `timeout_ms?`, `cwd?` | Persistent `cwd` across calls, live output streaming, 25% head + 75% tail byte cap to preserve stack traces, process-group kill on timeout/`Esc` |
-| `memory_write` | Yes | `section`, `content` | Persists durable architecture decisions, conventions, and preferences into project `MEMORY.md` |
+| `memory_write` | Yes | `section`, `content?`, `scope?`, `action?`, `old_content?` | Locked, atomic updates to project `MEMORY.md` (`scope: "project"`) or cross-project `USER.md` (`scope: "user"`) with `append`, `replace`, and `delete` actions and fair per-section eviction |
+| `shared_memory` | No | `action?`, `key?`, `value?` | Task-scoped blackboard (`set`/`get`/`delete`/`list`) shared across the main agent and subagents, journaled in the session tree |
 
 *\*In `auto` mode, safe read-only shell commands (`ls`, `pwd`, `cat`, `git status/diff/log`, `rg`, etc.) run without prompting.*
+
+### Subagents, Sandbox, Hooks & Usage
+- **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels.
+- **Loop guard:** repeated identical calls, or repeated failures on one file with changing arguments, add a corrective note to the next request. `limits.agent.maxTokensPerTurn` (off by default) caps a turn's spend.
+- **Bash sandbox:** set `"sandbox": true` in `~/.apzur/settings.json` to confine bash writes to the workspace, `allowedDirs` and temp dirs (seatbelt on macOS, bubblewrap on Linux). Global setting only; skipped if the tool is missing.
+- **Hooks (global settings only):** `preToolUse`, `postToolUse`, `userPromptSubmit` and `stop`. Exit code 2 blocks; stdout on exit 0 is shown to the model.
+- **Instructions:** `AGENTS.md` files are loaded from the git root down to the working directory, and a line `@file.md` imports a file from the same tree.
+- **Usage:** every model call is appended to `~/.apzur/usage.jsonl` (session, agent, model, tokens).
 
 ### Permission Modes & Pre-Edit Checkpoints
 - **`plan`:** Read-only exploration; blocks all file edits and shell mutations.
@@ -199,10 +208,11 @@ Each line is an independent JSON object with `id` and `parentId`:
 - **Session History Manager (`/sessions`):** Multi-select with `Space` (`[x]`) or `a` (select all), delete one or more sessions with `d`/`Delete` + `[y]` confirmation (cleaning up both `.jsonl` files and checkpoint folders), or press `Enter` to resume and replay the conversation into the TUI.
 
 ### Persistent Memory Loading Order
-At session start (and automatically after compaction), `loadProjectMemory` injects:
+At session start (and at the next turn or compaction after a memory write, preserving the provider prompt cache mid-turn), `loadProjectMemory` injects:
 1. **Global instructions:** `~/.apzur/AGENTS.md` (capped by `limits.memory.maxGlobalInstructionsLines` / `Bytes`)
 2. **Repository instructions:** Walks up from `cwd` to git root looking for `AGENTS.md`, `AGENT.md`, `agents.md`, `agent.md`, or `CLAUDE.md`
-3. **Auto-memory:** `~/.apzur/projects/<project-hash>/MEMORY.md` (updated via `memory_write`, capped at 200 lines / 25 KB by default)
+3. **User memory:** `~/.apzur/USER.md` (cross-project preferences written via `memory_write` with `scope: "user"`, labelled as untrusted data)
+4. **Project memory:** `~/.apzur/projects/<project-id>/MEMORY.md` (updated via `memory_write` or promoted at compaction when `compaction.consolidateMemory` is enabled, capped at 200 lines / 25 KB with fair per-section eviction)
 
 ---
 

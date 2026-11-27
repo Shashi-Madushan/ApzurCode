@@ -27,6 +27,30 @@ function runHook(command: string, payload: unknown, cwd: string): Promise<{ code
   });
 }
 
+export interface HookOutcome {
+  blocked: string | null;
+  notes: string[];
+}
+
+export async function runHookEvent(
+  rules: HookRule[],
+  matchName: string,
+  payload: Record<string, unknown>,
+  cwd: string
+): Promise<HookOutcome> {
+  const outcome: HookOutcome = { blocked: null, notes: [] };
+  for (const rule of rules) {
+    if (!matches(rule.matcher, matchName)) continue;
+    const res = await runHook(rule.command, { event: matchName, ...payload }, cwd);
+    if (res.code === 2) {
+      outcome.blocked = res.text || `hook "${rule.command}" blocked the call`;
+      return outcome;
+    }
+    if (res.code === 0 && res.text) outcome.notes.push(res.text);
+  }
+  return outcome;
+}
+
 export async function runHooks(
   rules: HookRule[],
   toolName: string,
@@ -34,10 +58,5 @@ export async function runHooks(
   cwd: string,
   output?: string
 ): Promise<string | null> {
-  for (const rule of rules) {
-    if (!matches(rule.matcher, toolName)) continue;
-    const res = await runHook(rule.command, { tool: toolName, args, output }, cwd);
-    if (res.code === 2) return res.text || `hook "${rule.command}" blocked the call`;
-  }
-  return null;
+  return (await runHookEvent(rules, toolName, { tool: toolName, args, output }, cwd)).blocked;
 }

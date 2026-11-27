@@ -32,6 +32,8 @@ export interface ContextManagerDeps {
   router: ModelRouter;
   store: SessionStore;
   checkpoints: CheckpointManager;
+  /** Promotes durable notes extracted at compaction into project memory; returns a skip reason or null. */
+  consolidator?: (notes: string[], signal: AbortSignal) => Promise<string | null>;
 }
 
 export class ContextManager {
@@ -83,7 +85,14 @@ export class ContextManager {
   ) {
     const { registry, store, config, checkpoints } = this.deps;
     const spec = this.deps.router.specFor(params.modelRef, params.pinKey);
-    const compactionRef = registry.getCompactionRef();
+    const defaultCompactionRef = registry.getCompactionRef();
+    const hasAutoProvider = registry
+      .getProviders()
+      .some((p) => p.enabled !== false && !p.local && p.apiKeyRequired !== false && registry.isConfigured(p));
+    const compactionRef =
+      defaultCompactionRef.providerId === "auto" && params.modelRef.providerId !== "auto" && !hasAutoProvider
+        ? params.modelRef
+        : defaultCompactionRef;
     const compactionSpec = this.deps.router.specFor(compactionRef);
     const result = await this.compactor.compact({
       store,
@@ -99,6 +108,7 @@ export class ContextManager {
       reason: params.reason,
       focus: params.focus,
       signal: params.signal,
+      consolidate: this.deps.consolidator ? (notes) => this.deps.consolidator!(notes, params.signal) : undefined,
     });
     if (result.payload) this.lastPromptTokens = result.payload.postTokens;
     if (result.compacted && params.pinKey) this.deps.router.markCacheBreak(params.pinKey, "full");

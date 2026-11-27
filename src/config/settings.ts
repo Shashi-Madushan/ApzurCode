@@ -14,6 +14,7 @@ export interface PartialSettings {
   };
   bash?: Partial<AgentConfig["bash"]>;
   allowedDirs?: string[];
+  sandbox?: boolean;
   sessionRetentionDays?: number;
   hooks?: Partial<HooksConfig>;
   mcpServers?: Record<string, McpServerConfig>;
@@ -31,6 +32,7 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       compactThresholdRatio: limits.compaction.compactThresholdRatio,
       preserveRecentRatio: limits.compaction.preserveRecentRatio,
       maxConsecutiveCompactions: limits.compaction.maxConsecutiveCompactions,
+      consolidateMemory: limits.compaction.consolidateMemory,
     },
     permissions: {
       allow: [
@@ -49,9 +51,10 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       maxOutputBytes: limits.tools.bashMaxOutputBytes,
     },
     allowedDirs: [],
+    sandbox: false,
     ignoredProjectSettings: [],
     sessionRetentionDays: 0,
-    hooks: { preToolUse: [], postToolUse: [] },
+    hooks: { preToolUse: [], postToolUse: [], userPromptSubmit: [], stop: [] },
     mcpServers: {},
   };
 }
@@ -87,6 +90,7 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         compactThresholdRatio: mergedLimits.compaction.compactThresholdRatio,
         preserveRecentRatio: mergedLimits.compaction.preserveRecentRatio,
         maxConsecutiveCompactions: mergedLimits.compaction.maxConsecutiveCompactions,
+        consolidateMemory: mergedLimits.compaction.consolidateMemory,
       },
       permissions: {
         allow: src.permissions?.allow
@@ -101,22 +105,26 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         maxOutputBytes: mergedLimits.tools.bashMaxOutputBytes,
       },
       sessionRetentionDays: src.sessionRetentionDays ?? target.sessionRetentionDays,
+      sandbox: src.sandbox ?? target.sandbox,
       allowedDirs: Array.from(new Set([...target.allowedDirs, ...(src.allowedDirs ?? [])])),
       hooks: {
         preToolUse: [...target.hooks.preToolUse, ...(src.hooks?.preToolUse ?? [])],
         postToolUse: [...target.hooks.postToolUse, ...(src.hooks?.postToolUse ?? [])],
+        userPromptSubmit: [...target.hooks.userPromptSubmit, ...(src.hooks?.userPromptSubmit ?? [])],
+        stop: [...target.hooks.stop, ...(src.hooks?.stop ?? [])],
       },
       mcpServers: { ...target.mcpServers, ...(src.mcpServers ?? {}) },
     };
   };
 
   const ignored: string[] = [];
-  const { permissionMode, permissions, hooks, mcpServers, allowedDirs, ...safeProject } = projectCfg;
+  const { permissionMode, permissions, hooks, mcpServers, allowedDirs, sandbox, ...safeProject } = projectCfg;
   if (permissionMode !== undefined) ignored.push("permissionMode");
   if (permissions?.allow?.length) ignored.push("permissions.allow");
   if (hooks) ignored.push("hooks");
   if (mcpServers) ignored.push("mcpServers");
   if (allowedDirs) ignored.push("allowedDirs");
+  if (sandbox !== undefined) ignored.push("sandbox");
   const trustedProject: PartialSettings = { ...safeProject, permissions: { deny: permissions?.deny } };
 
   const merged = merge(merge(base, globalCfg), trustedProject);

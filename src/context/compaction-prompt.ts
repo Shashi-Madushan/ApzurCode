@@ -17,6 +17,9 @@ You MUST output the following exact Markdown sections (write "None" if a section
 ## Rejected Approaches & Resolved Pitfalls
 - Approaches that failed or were rejected by the user, plus root causes of fixed bugs so the agent does NOT repeat them.
 
+## Durable Project Memory
+- Facts that will still be true in future sessions on this project and are worth persisting: architectural decisions, conventions, pitfalls with their root causes. One self-contained bullet per fact. Write "None" if nothing qualifies.
+
 ## Verification & Test Status
 - Commands/tests run and whether they passed or failed (include exact error summaries for any still-failing checks).
 

@@ -48,6 +48,7 @@ export type SessionEntryType =
   | "tool_result"
   | "compaction"
   | "model_change"
+  | "shared_memory"
   | "checkpoint_ref";
 
 export interface SessionEntry<T = unknown> {
@@ -69,6 +70,8 @@ export interface AgentConfig {
     compactThresholdRatio: number;
     preserveRecentRatio: number;
     maxConsecutiveCompactions: number;
+    /** Promote durable notes extracted at compaction into project memory (through the permission engine) */
+    consolidateMemory: boolean;
   };
   permissions: {
     allow: string[];
@@ -79,6 +82,8 @@ export interface AgentConfig {
     maxOutputBytes: number;
   };
   allowedDirs: string[];
+  /** Confine bash writes to the workspace (seatbelt on macOS, bubblewrap on Linux). Global setting only. */
+  sandbox: boolean;
   ignoredProjectSettings: string[];
   sessionRetentionDays: number;
   hooks: HooksConfig;
@@ -93,6 +98,8 @@ export interface HookRule {
 export interface HooksConfig {
   preToolUse: HookRule[];
   postToolUse: HookRule[];
+  userPromptSubmit: HookRule[];
+  stop: HookRule[];
 }
 
 export interface McpServerConfig {

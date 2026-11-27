@@ -146,6 +146,9 @@ export function applyChatEvent(
     case "warning":
       blocks.push({ kind: "system", text: `⚠ ${ev.message}` });
       return {};
+    case "info":
+      blocks.push({ kind: "system", text: ev.message });
+      return {};
     case "error":
       blocks.push({ kind: "error", text: ev.message });
       return {};

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDefaultConfig } from "../../src/config/settings.ts";
+import { getProjectMemoryPath, getSubagentLogsDir } from "../../src/config/paths.ts";
 import { Agent } from "../../src/core/agent.ts";
 import { EventBus } from "../../src/core/events.ts";
 import { parseProfileFile } from "../../src/core/profiles.ts";
@@ -328,14 +329,16 @@ describe("subagent accounting and safety", () => {
     }
   });
 
-  test("a memory_write is visible in the system prompt on the next step", async () => {
+  test("a memory_write lands in the system prompt at the next turn, not mid-turn", async () => {
     const systems: string[] = [];
     const h = await harness(
       (body) => {
         systems.push(body.messages[0]!.content);
-        return body.messages.some((m) => m.role === "tool")
-          ? text("saved")
-          : toolCall([{ id: "m", name: "memory_write", args: { section: "Conv", content: "- prefer bun" } }]);
+        const hasToolResult = body.messages.some((m) => m.role === "tool");
+        if (systems.length <= 2 && !hasToolResult) {
+          return toolCall([{ id: "m", name: "memory_write", args: { section: "Conv", content: "- prefer bun" } }]);
+        }
+        return text("saved");
       },
       (_root, config) => {
         config.permissionMode = "auto";
@@ -343,8 +346,122 @@ describe("subagent accounting and safety", () => {
     );
     try {
       await h.agent.runTurn("remember this");
+      // The prefix stays stable within the turn so the provider cache survives the step loop.
       expect(systems[0]).not.toContain("prefer bun");
-      expect(systems[1]).toContain("prefer bun");
+      expect(systems[1]).not.toContain("prefer bun");
+      // The next turn's first request carries the updated memory (one cache break per write).
+      await h.agent.runTurn("continue");
+      expect(systems[2]).toContain("prefer bun");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("every subagent keeps its transcript under the session's log directory", async () => {
+    const h = await harness(() => textWithUsage("child ok", 10, 5));
+    try {
+      const res = await h.agent.spawn("explore").run("go");
+      expect(res.ok).toBe(true);
+      const dir = getSubagentLogsDir(h.store.sessionId);
+      const files = readdirSync(dir);
+      expect(files).toHaveLength(1);
+      expect(files[0]).toMatch(/^explore-\d+-\d+\.jsonl$/);
+      expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("session_meta");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("the todo list survives compaction", async () => {
+    const bodies: string[][] = [];
+    const h = await harness(
+      (body) => {
+        bodies.push(body.messages.map((m) => m.content));
+        if (bodies.length <= 2) {
+          const hasToolResult = body.messages.some((m) => m.role === "tool");
+          return hasToolResult
+            ? text("turn done")
+            : toolCall([{ id: "t1", name: "todo_write", args: { todos: [{ content: "step one", status: "in_progress" }, { content: "step two", status: "pending" }] } }]);
+        }
+        return text("turn done");
+      }
+    );
+    try {
+      h.store.append("user_message", { content: "filler ".repeat(600) });
+      h.store.append("assistant_message", { content: "filler ".repeat(600) });
+      await h.agent.runTurn("start");
+      const msg = await h.agent.manualCompact();
+      expect(msg).toContain("Compacted context");
+      await h.agent.runTurn("continue");
+      const note = bodies[bodies.length - 1]![bodies[bodies.length - 1]!.length - 1]!;
+      expect(note).toContain("Todo list carried across compaction");
+      expect(note).toContain("step one");
+      expect(note).toContain("[~] step one");
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("memory consolidation at compaction", () => {
+  const summaryText =
+    "## Session Intent\nwork\n\n## Durable Project Memory\n- Router pins only clear at cache breaks\n\n## Current State & Exact Next Step\nnone";
+
+  function bigHistory(h: Awaited<ReturnType<typeof harness>>): void {
+    h.store.append("user_message", { content: "filler ".repeat(600) });
+    h.store.append("assistant_message", { content: "filler ".repeat(600) });
+  }
+
+  test("auto mode promotes the durable notes into project memory and strips the section", async () => {
+    const h = await harness(
+      (body) => {
+        const sys = body.messages[0]!.content;
+        return sys.startsWith("You are a precision technical context compactor") ? text(summaryText) : text("ok");
+      },
+      (_root, config) => {
+        config.permissionMode = "auto";
+      }
+    );
+    try {
+      bigHistory(h);
+      expect(await h.agent.manualCompact()).toContain("Compacted context");
+      const mem = readFileSync(getProjectMemoryPath(h.root), "utf8");
+      expect(mem).toContain("## Consolidated");
+      expect(mem).toContain("- Router pins only clear at cache breaks");
+      const payload = h.store.getAllEntries().find((e) => e.type === "compaction")!.payload as { summary: string };
+      expect(payload.summary).not.toContain("Durable Project Memory");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("outside auto mode the promotion waits for permission and is skipped without a prompt fn", async () => {
+    const h = await harness(() => text(summaryText));
+    try {
+      bigHistory(h);
+      expect(await h.agent.manualCompact()).toContain("Compacted context");
+      expect(existsSync(getProjectMemoryPath(h.root))).toBe(false);
+      const payload = h.store.getAllEntries().find((e) => e.type === "compaction")!.payload as { summary: string };
+      expect(payload.summary).toContain("Durable Project Memory");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("compaction.consolidateMemory = false disables promotion entirely", async () => {
+    const h = await harness(
+      () => text(summaryText),
+      (_root, config) => {
+        config.permissionMode = "auto";
+        config.compaction.consolidateMemory = false;
+      }
+    );
+    try {
+      bigHistory(h);
+      expect(await h.agent.manualCompact()).toContain("Compacted context");
+      expect(existsSync(getProjectMemoryPath(h.root))).toBe(false);
+      const payload = h.store.getAllEntries().find((e) => e.type === "compaction")!.payload as { summary: string };
+      expect(payload.summary).toContain("Durable Project Memory");
     } finally {
       h.cleanup();
     }

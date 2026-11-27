@@ -16,7 +16,7 @@
     "check": "tsc --noEmit && bun test"
   },
   "engines": {
-    "node": ">=22.6.0"
+    "node": ">=22.18.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

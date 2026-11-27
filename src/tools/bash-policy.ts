@@ -13,6 +13,19 @@ export function hasShellMeta(command: string): boolean {
   return SHELL_METACHARS.test(command);
 }
 
+/**
+ * True when any token names a secret or credential location (or any home-relative
+ * path, which cannot be proven safe). Used to stop wildcard allow rules from
+ * auto-approving commands that read secrets; exact rules stay deliberate choices.
+ */
+export function commandTouchesSensitivePath(command: string): boolean {
+  return command.split(/\s+/).some((raw) => {
+    const token = raw.replace(/^['"]|['"]$/g, "");
+    const parts = token.includes("=") ? [token, token.slice(token.indexOf("=") + 1).replace(/^['"]|['"]$/g, "")] : [token];
+    return parts.some((t) => t.startsWith("~") || SENSITIVE_PATH.test(t));
+  });
+}
+
 function pathArgSafe(arg: string, cwd: string, workspaceRoot: string): boolean {
   if (arg.startsWith("~") || SENSITIVE_PATH.test(arg)) return false;
   const full = isAbsolute(arg) ? resolve(arg) : resolve(cwd, arg);

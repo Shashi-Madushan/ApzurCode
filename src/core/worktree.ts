@@ -1,0 +1,56 @@
+import { execFile } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { getWorktreesDir } from "../config/paths.ts";
+
+const run = promisify(execFile);
+
+export interface Worktree {
+  path: string;
+  branch: string;
+  repoRoot: string;
+  base: string;
+}
+
+export interface WorktreeOutcome {
+  kept: boolean;
+  path: string;
+  branch: string;
+  summary: string;
+}
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await run("git", args, { cwd, encoding: "utf8", timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
+  return stdout.trim();
+}
+
+export async function createWorktree(workspaceRoot: string, id: string): Promise<Worktree> {
+  const repoRoot = await git(workspaceRoot, ["rev-parse", "--show-toplevel"]);
+  const snapshot = (await git(repoRoot, ["stash", "create"]).catch(() => "")) || "HEAD";
+  const dir = join(getWorktreesDir(), `${repoRoot.split("/").pop()}-${id}`);
+  mkdirSync(getWorktreesDir(), { recursive: true });
+  const branch = `apzur/${id}`;
+  await git(repoRoot, ["worktree", "add", "-b", branch, dir, snapshot]);
+  const base = await git(dir, ["rev-parse", "HEAD"]);
+  return { path: dir, branch, repoRoot, base };
+}
+
+export async function finishWorktree(wt: Worktree, keepAlways = false): Promise<WorktreeOutcome> {
+  const status = await git(wt.path, ["status", "--porcelain"]).catch(() => "");
+  const ahead = (await git(wt.path, ["rev-list", `${wt.base}..HEAD`]).catch(() => "")).trim();
+  const changed = status.length > 0 || ahead.length > 0;
+  if (!changed && !keepAlways) {
+    await git(wt.repoRoot, ["worktree", "remove", "--force", wt.path]).catch(() => undefined);
+    await git(wt.repoRoot, ["branch", "-D", wt.branch]).catch(() => undefined);
+    return { kept: false, path: wt.path, branch: wt.branch, summary: "no changes; worktree removed" };
+  }
+  const stat = await git(wt.path, ["diff", "--stat", "HEAD"]).catch(() => "");
+  const files = status.split("\n").filter(Boolean).length;
+  return {
+    kept: true,
+    path: wt.path,
+    branch: wt.branch,
+    summary: `${files} changed file(s) kept in ${wt.path} (branch ${wt.branch}). Review with: git -C ${wt.path} diff${stat ? `\n${stat}` : ""}`,
+  };
+}

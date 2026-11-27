@@ -1,4 +1,5 @@
 import type { AgentConfig, PermissionMode } from "../core/types.ts";
+import type { SharedMemory } from "../memory/shared-memory.ts";
 import type { CheckpointManager } from "./checkpoints.ts";
 
 export interface ToolResult {
@@ -24,12 +25,18 @@ export interface ToolExecutionContext {
   agentName?: string;
   getPermissionMode?: () => PermissionMode;
   setPermissionMode?: (mode: PermissionMode) => void;
+  /** Shared task board for the whole agent tree (absent in raw tool tests). */
+  sharedMemory?: SharedMemory;
+  /** Rendered checklist of this agent's todo_write state, kept across compactions. */
+  todos?: { current: string };
 }
 
 export interface SubAgentRequest {
   description: string;
   prompt: string;
   subagentType?: string;
+  isolation?: "worktree";
+  signal?: AbortSignal;
 }
 
 export interface SubAgentOutcome {
@@ -39,6 +46,7 @@ export interface SubAgentOutcome {
   totalTokens: number;
   aborted: boolean;
   error?: string;
+  worktree?: string;
 }
 
 export interface ToolDefinition {

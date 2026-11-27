@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { startBackground } from "./background.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
+import { sandboxAvailable, wrapInSandbox } from "./sandbox.ts";
 import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -56,7 +57,13 @@ export const bashTool: ToolDefinition = {
     const wrapped = `${command}\n__apzur_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__apzur_exit`;
 
     return new Promise((resolvePromise) => {
-      const child = spawn("/bin/bash", ["-lc", wrapped], {
+      const inner = { command: "/bin/bash", args: ["-lc", wrapped] };
+      const boxed =
+        ctx.config.sandbox && sandboxAvailable()
+          ? wrapInSandbox(inner, [ctx.workspaceRoot, ...ctx.config.allowedDirs])
+          : null;
+      const spec = boxed ?? inner;
+      const child = spawn(spec.command, spec.args, {
         cwd: runCwd,
         env: scrubbedEnv(),
         detached: true,

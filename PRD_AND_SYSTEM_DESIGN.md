@@ -10,7 +10,7 @@ Modern terminal coding agents—such as [Claude Code](https://code.claude.com/do
 
 However, most mainstream CLI agents are either locked to a single paid vendor or treat free-tier OpenAI-compatible inference providers as second-class citizens—failing on strict rate limits (`429` RPM/TPM caps), inconsistent streaming tool-call formats, or missing model metadata.
 
-**Vision:** Build a fast, extensible, local-first CLI coding agent (working name: **`forge`**) in **pure TypeScript** that:
+**Vision:** Build a fast, extensible, local-first CLI coding agent (working name: **`apzur`**) in **pure TypeScript** that:
 1. Delivers a complete, reliable **Read / Write / Edit / Search / Bash** coding loop with safety permissions and file-level undo checkpoints.
 2. Persists conversations as an **append-only JSONL session tree** with cross-session memory (`AGENTS.md` + `MEMORY.md`) so users can resume, branch, and recover from any point.
 3. Implements a **multi-tier automatic context compaction pipeline** designed to prevent quadratic token growth, context rot, and artifact tracking loss across long sessions.
@@ -23,7 +23,7 @@ However, most mainstream CLI agents are either locked to a single paid vendor or
 
 Before finalizing requirements, we analyzed leading open-source and commercial terminal coding agents alongside 2025–2026 research on edit interfaces and context compaction.
 
-| Dimension | [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) | [OpenCode](https://github.com/anomalyco/opencode) | [Pi (`pi-mono`)](https://github.com/useopencompany/agent-engineering-radar/blob/main/research/agent-engineering/pi-mono.md) | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | **Design Decision for `forge`** |
+| Dimension | [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) | [OpenCode](https://github.com/anomalyco/opencode) | [Pi (`pi-mono`)](https://github.com/useopencompany/agent-engineering-radar/blob/main/research/agent-engineering/pi-mono.md) | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | **Design Decision for `apzur`** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Loop** | Gather context → Act → Verify; `Esc` interrupt + queued steering | Dual built-in agents (`build` vs `plan` via `Tab`) + subagents | Minimalist loop; distinct steering vs follow-up queues; transactional tool batches | ReAct tool loop; interactive TUI + headless `-p` / `stream-json` | Single transparent loop with `build`/`plan` modes, `Esc` abort, and mid-turn steering queue |
 | **Session Storage** | Plaintext JSONL per directory (`~/.claude/projects/`), resume & fork | Local-first session store + optional local Hono HTTP/SSE server | **Append-only JSONL tree** (`id` + `parentId`) with `/tree` visual navigation | Checkpointing & session resume | **Append-only JSONL tree** (`id`/`parentId`) for crash safety and non-destructive branching |
@@ -48,9 +48,9 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
 ### 3.2 Functional Requirements
 
 #### FR-1: CLI & Interactive Terminal UI (TUI)
-- **FR-1.1 Interactive Mode (`forge`):** Full-screen or streaming terminal UI displaying active provider/model, live context window utilization bar (`42.1K / 128K [33%]`), token/request counters, streaming assistant responses (including collapsible reasoning/thinking blocks), collapsible tool-call cards with syntax-highlighted diffs, and an input prompt with multiline editing and `/` slash-command autocomplete.
+- **FR-1.1 Interactive Mode (`apzur`):** Full-screen or streaming terminal UI displaying active provider/model, live context window utilization bar (`42.1K / 128K [33%]`), token/request counters, streaming assistant responses (including collapsible reasoning/thinking blocks), collapsible tool-call cards with syntax-highlighted diffs, and an input prompt with multiline editing and `/` slash-command autocomplete.
 - **FR-1.2 Interrupt & Steer:** Pressing `Esc` immediately cancels an in-flight LLM stream or running shell command via `AbortController`. Typing and submitting a message while tools are executing queues it as a **steering message** injected before the next LLM turn.
-- **FR-1.3 Headless / Scripting Mode:** Support `forge -p "<prompt>"` with `--output-format text | json | stream-json` (NDJSON events) and `--non-interactive` / `--permission-mode` flags for CI/CD and shell pipelines.
+- **FR-1.3 Headless / Scripting Mode:** Support `apzur -p "<prompt>"` with `--output-format text | json | stream-json` (NDJSON events) and `--non-interactive` / `--permission-mode` flags for CI/CD and shell pipelines.
 - **FR-1.4 Built-in Slash Commands:** `/model`, `/provider`, `/compact [focus]`, `/context`, `/resume`, `/fork`, `/tree`, `/rewind`, `/mode <plan|manual|accept-edits|auto>`, `/memory`, `/init`, `/clear`, `/help`.
 
 #### FR-2: Multi-Provider LLM Engine & OpenAI-Compatible Endpoints
@@ -65,7 +65,7 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
   - OVHcloud AI Endpoints (anonymous tier or keyed)
   - Kilo Code Gateway
   - Local servers: Ollama, LM Studio, vLLM, llama.cpp
-- **FR-2.3 Custom Provider Onboarding:** Interactive `/provider add` wizard and CLI subcommands (`forge provider add|list|test|remove`) that validate connectivity via `GET /v1/models` (or a minimal probe request) and persist credentials securely (`0600` file permissions or env var references).
+- **FR-2.3 Custom Provider Onboarding:** Interactive `/provider add` wizard and CLI subcommands (`apzur provider add|list|test|remove`) that validate connectivity via `GET /v1/models` (or a minimal probe request) and persist credentials securely (`0600` file permissions or env var references).
 - **FR-2.4 Free-Tier Rate-Limit Awareness & Failover Chains:** Track per-provider RPM/TPM/RPD usage and `Retry-After` headers locally. On HTTP `429` or `503`, apply exponential backoff with jitter or automatically fail over to the next configured provider/model in a user-defined **fallback chain** (inspired by [free-llm-router](https://github.com/waseemnasir2k26/free-llm-router)).
 
 #### FR-3: Interactive Model Selector & Capability Registry
@@ -86,7 +86,7 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
 
 #### FR-5: Session Memory, Persistence & Branching
 - **FR-5.1 Append-Only JSONL Session Tree:** Every message, tool call, tool result, compaction event, and model-switch event is immediately appended to `~/.apzur/sessions/<project-hash>/<session-id>.jsonl` with `id` and `parentId`.
-- **FR-5.2 Session Management:** Support `forge --continue` (resume most recent session for CWD), `forge --resume` (interactive picker), `/fork` (branch from current or earlier node into a new branch/session), and `/tree` (visual ASCII branch selector to jump back before a bad turn or compaction).
+- **FR-5.2 Session Management:** Support `apzur --continue` (resume most recent session for CWD), `apzur --resume` (interactive picker), `/fork` (branch from current or earlier node into a new branch/session), and `/tree` (visual ASCII branch selector to jump back before a bad turn or compaction).
 - **FR-5.3 Cross-Session Project Context:** Automatically load `AGENTS.md` (and fallback to `CLAUDE.md` if present) from repository root + `~/.apzur/AGENTS.md` global instructions + project `MEMORY.md` (capped at 200 lines or 25KB).
 
 #### FR-6: Automatic Context Compaction
@@ -177,7 +177,7 @@ cli-agent/
 ├── tsconfig.json
 ├── PRD_AND_SYSTEM_DESIGN.md
 ├── bin/
-│   └── forge.ts                      # CLI entrypoint (TUI, headless -p, providers CLI)
+│   └── apzur.ts                      # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/
 │   │   ├── branding.ts               # Single source of truth for name, version, and pixel logo
@@ -185,7 +185,7 @@ cli-agent/
 │   │   ├── paths.ts                  # ~/.apzur/ and .apzur/ path resolution
 │   │   └── settings.ts               # Merged global + project settings loader
 │   ├── core/
-│   │   ├── agent-loop.ts             # Turn state machine, steering queue, loop guard, overflow recovery
+│   │   ├── agent.ts             # Turn state machine, steering queue, loop guard, overflow recovery
 │   │   ├── events.ts                 # Typed EventBus (stream, tool, compact, failover, error)
 │   │   ├── headless.ts               # Non-interactive -p runner (text | json | stream-json)
 │   │   ├── prompt-builder.ts         # Cache-stable system prefix + dynamic per-turn <env> tag
@@ -196,7 +196,7 @@ cli-agent/
 │   │   ├── sse-parser.ts             # Resilient SSE chunk, tool_calls delta & <think> parser
 │   │   ├── presets.ts                # Built-in free-tier & local presets + model capability catalog
 │   │   ├── registry.ts               # Provider CRUD, /v1/models discovery, favorites, credential cleanup
-│   │   ├── rate-limiter.ts           # Sliding-window RPM/TPM tracker & cooldowns
+│   │   ├── ledger.ts                 # Persistent quota ledger & cooldowns
 │   │   └── router.ts                 # Retry, Retry-After backoff, and 429 fallback-chain router
 │   ├── tools/
 │   │   ├── types.ts                  # ToolDefinition, ToolResult, ToolExecutionContext
@@ -238,7 +238,7 @@ cli-agent/
 
 ### 5.1 Agentic Execution Loop
 
-The core loop executes deterministically inside `src/core/agent-loop.ts`:
+The core loop executes deterministically inside `src/core/agent.ts`:
 
 ```text
 User Input (or Steering Queue)
@@ -409,7 +409,7 @@ All tools validate inputs via Zod and return structured `{ ok: boolean, output: 
 | `read_file` | Read-only | `path`, `offset?` (default 1), `limit?` (default 250) | Resolves path inside workspace; detects binary files; returns `lineNum \| content`; truncates lines > 2,000 chars and warns if file has more lines. |
 | `write_file` | Mutating | `path`, `content` | Snapshots existing file to Checkpoint Store first; creates missing parent dirs; writes atomically via temp file + rename; returns line count & diff summary. |
 | `edit_file` | Mutating | `path`, `old_string`, `new_string`, `replace_all?` | Requires `old_string` to match **exactly once** (unless `replace_all: true`). On 0 matches, tries line-trimmed whitespace fallback only if unique; otherwise returns a helpful error with nearest line numbers so the model can self-correct. Snapshots before writing; returns unified diff. |
-| `glob` | Read-only | `pattern`, `cwd?`, `limit?` (default 100) | Respects `.gitignore` + `.forgeignore`; sorts by mtime descending; caps output to prevent context flooding. |
+| `glob` | Read-only | `pattern`, `cwd?`, `limit?` (default 100) | Respects `.gitignore` + `.apzurignore`; sorts by mtime descending; caps output to prevent context flooding. |
 | `grep` | Read-only | `pattern`, `path?`, `glob?`, `case_insensitive?`, `limit?` (default 100) | Uses `rg --json` (or pure-TS fallback); returns `file:line:content` capped at 100 matches and 200 chars/line. |
 | `bash` | Mutating* | `command`, `timeout_ms?` (default 120000), `cwd?` | Persists `cwd` across calls via a lightweight sentinel (`pwd` capture); streams stdout/stderr to TUI; caps tool return at **16KB** using **head (4KB) + tail (12KB)** truncation so stack traces at the end are preserved; terminates child process group cleanly on timeout or `Esc`. |
 | `memory_write` | Mutating | `section`, `content` | Appends or updates durable project facts in `~/.apzur/projects/<hash>/MEMORY.md` immediately upon discovery. |
@@ -573,7 +573,7 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 | Phase | Milestone | Status | Key Deliverables |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | **Project Scaffold & Branding** | **Done** | `package.json`, `tsconfig.json`, `bin/apzur.ts`, `src/config/{branding,paths,settings,credentials}.ts` |
-| **Phase 1** | **OpenAI-Compat Engine & Core Loop** | **Done** | `sse-parser.ts`, `openai-compat.ts`, `agent-loop.ts`, `prompt-builder.ts`, `headless.ts` |
+| **Phase 1** | **OpenAI-Compat Engine & Core Loop** | **Done** | `sse-parser.ts`, `openai-compat.ts`, `agent.ts`, `prompt-builder.ts`, `headless.ts` |
 | **Phase 2** | **Core Tool Suite & Safety** | **Done** | `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `bash`, `memory_write`, `permissions.ts`, `checkpoints.ts` (`/rewind`) |
 | **Phase 3** | **Session Tree, History Manager & Memory** | **Done** | Append-only JSONL `store.ts` (with multi-delete), `tree.ts` (`/tree`, `/fork`, `/sessions`), `AGENTS.md` + `MEMORY.md` |
 | **Phase 4** | **Automatic 3-Tier Context Compaction** | **Done** | `token-counter.ts`, Tier 1 `pruner.ts`, Tier 2 `compactor.ts`, Tier 3 git reconciliation, `/compact`, thrashing guard |

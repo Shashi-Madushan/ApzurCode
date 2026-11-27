@@ -1,5 +1,11 @@
+import { recordUsage } from "./usage-ledger.ts";
+import { runHookEvent } from "../tools/hooks.ts";
+import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
+import { LoopDetector } from "./loop-detector.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
+import { updateMemory } from "../memory/memory-store.ts";
+import { SharedMemory } from "../memory/shared-memory.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import type { ModelSpec } from "../providers/types.ts";
 import type { ModelRouter } from "../providers/router.ts";
@@ -32,6 +38,8 @@ export interface AgentDeps {
   checkpoints: CheckpointManager;
   profiles?: Map<string, AgentProfile>;
   limiter?: Semaphore;
+  /** Shared task board; created from the root store when omitted and inherited by children. */
+  shared?: SharedMemory;
   askUser?: (question: string) => Promise<string>;
 }
 
@@ -44,6 +52,8 @@ export interface AgentOptions {
   parent?: Agent;
   name?: string;
   description?: string;
+  /** Session whose log directory receives this agent's transcript (defaults to its own store). */
+  logSessionId?: string;
 }
 
 export interface AgentResult extends SubAgentOutcome {
@@ -56,6 +66,7 @@ export interface SpawnOverrides {
   modelRef?: ProviderModelRef;
   maxSteps?: number;
   cwd?: string;
+  workspaceRoot?: string;
   attributionNodeId?: string;
 }
 
@@ -65,7 +76,7 @@ const CHILD_EXCLUDED_TOOLS = new Set(["ask_user", "exit_plan_mode"]);
 let agentCounter = 0;
 
 function scopeAllows(scope: ToolScope, tool: ToolDefinition, isChild: boolean, canSpawn: boolean): boolean {
-  if (tool.name === "task") return canSpawn && (scope === "all" || (Array.isArray(scope) && scope.includes("task")));
+  if (tool.name === "task" || tool.name === "task_output") return canSpawn && (scope === "all" || (Array.isArray(scope) && scope.includes("task")));
   if (isChild && CHILD_EXCLUDED_TOOLS.has(tool.name)) return false;
   if (scope === "all") return true;
   if (scope === "readonly") return !tool.mutating;
@@ -83,6 +94,7 @@ export class Agent {
   private options: AgentOptions;
   private context: ContextManager;
   private pendingNotes: string[] = [];
+  private loopDetector = new LoopDetector();
   private systemPrompt: string;
   private cwd: string;
   private activeModelRef: ProviderModelRef;
@@ -90,12 +102,16 @@ export class Agent {
   private activeAbort: AbortController | null = null;
   private totalSessionTokens = 0;
   private fileState = new Map<string, number>();
+  private memoryStale = false;
+  private sharedSeen = 0;
+  private todoState = { current: "" };
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
       ...deps,
       profiles: deps.profiles ?? loadProfiles(deps.config.workspaceRoot),
       limiter: deps.limiter ?? new Semaphore(deps.config.limits.agent.maxParallelSubAgents),
+      shared: deps.shared ?? new SharedMemory(deps.store),
     };
     this.options = opts;
     this.profile = opts.profile ?? MAIN_PROFILE;
@@ -109,6 +125,7 @@ export class Agent {
       router: this.deps.router,
       store: this.deps.store,
       checkpoints: this.deps.checkpoints,
+      consolidator: (notes, signal) => this.consolidateMemoryNotes(notes, signal),
     });
     this.cwd = opts.cwd ?? deps.config.workspaceRoot;
     this.activeModelRef = initialModelRef ?? deps.registry.getPrimaryRef();
@@ -156,6 +173,22 @@ export class Agent {
 
   reloadProjectMemory(): void {
     this.systemPrompt = this.buildPrompt();
+    this.memoryStale = false;
+  }
+
+  markMemoryStale(): void {
+    this.memoryStale = true;
+    this.options.parent?.markMemoryStale();
+  }
+
+  get sharedMemory(): SharedMemory {
+    return this.deps.shared!;
+  }
+
+  /** Rebuilds the task board after a /tree HEAD switch, so it matches the conversation. */
+  reloadSharedMemory(): void {
+    this.deps.shared!.reload();
+    this.sharedSeen = 0;
   }
 
   addTokens(n: number): void {
@@ -204,6 +237,7 @@ export class Agent {
         tools,
         config: {
           ...this.deps.config,
+          workspaceRoot: overrides.workspaceRoot ?? this.deps.config.workspaceRoot,
           limits: {
             ...this.deps.config.limits,
             agent: { ...limits, maxStepsPerTurn: overrides.maxSteps ?? profile.maxSteps ?? limits.subAgentMaxSteps },
@@ -220,6 +254,7 @@ export class Agent {
         parentEvents: this.deps.events,
         parent: this,
         description: overrides.description,
+        logSessionId: this.options.logSessionId ?? this.deps.store.sessionId,
       }
     );
   }
@@ -294,9 +329,10 @@ export class Agent {
       result.finalText = `${result.finalText.slice(0, cap)}\n... [report truncated: ${result.finalText.length - cap} chars omitted]`;
     }
     this.options.parent?.addTokens(tokens);
-    if (!result.ok && !result.aborted) {
-      const logPath = this.dumpTranscript();
-      if (logPath) result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
+    // Keep every subagent transcript, grouped under the session that spawned it.
+    const logPath = this.dumpTranscript();
+    if (!result.ok && !result.aborted && logPath) {
+      result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
     }
 
     parentEvents?.emit({
@@ -311,13 +347,61 @@ export class Agent {
 
   private dumpTranscript(): string | undefined {
     try {
-      const dir = getSubagentLogsDir();
+      const dir = getSubagentLogsDir(this.options.logSessionId ?? this.deps.store.sessionId);
       mkdirSync(dir, { recursive: true });
       const file = join(dir, `${this.name}-${Date.now()}.jsonl`);
       writeFileSync(file, this.deps.store.getAllEntries().map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
       return file;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Promotes durable notes extracted at compaction into project memory, through the
+   * normal memory permission (prompted once per compaction outside auto mode).
+   */
+  private async consolidateMemoryNotes(notes: string[], signal: AbortSignal): Promise<string | null> {
+    if (!this.deps.config.compaction.consolidateMemory) return "memory consolidation is disabled";
+    const perm = await this.deps.permissions.check(
+      {
+        toolName: "memory_write",
+        mutating: true,
+        summary: `Persist ${notes.length} durable note(s) from compaction into project memory`,
+        ruleKey: "memory_write(compaction)",
+      },
+      undefined,
+      signal
+    );
+    if (!perm.allowed) return perm.reason ?? "memory consolidation was denied";
+    try {
+      await updateMemory("project", this.deps.config.workspaceRoot, this.deps.config.limits.memory, {
+        kind: "append",
+        section: "Consolidated",
+        notes,
+      });
+    } catch {
+      return "the memory file could not be written";
+    }
+    return null;
+  }
+
+  /** After compaction the prompt is rebuilt anyway, so it is safe to fold in memory and todos. */
+  private afterCompaction(): void {
+    this.reloadProjectMemory();
+    if (this.todoState.current) {
+      this.pendingNotes.push(`[System] Todo list carried across compaction:\n${this.todoState.current}`);
+    }
+  }
+
+  /** Queues task-board entries written by other agents since this agent last looked. */
+  private injectSharedMemory(): void {
+    const shared = this.deps.shared!;
+    const changes = shared.changesSince(this.name, this.sharedSeen);
+    this.sharedSeen = shared.currentVersion();
+    if (changes.length > 0) {
+      const lines = changes.map((e) => `- ${e.key}: ${e.value} (by ${e.agent})`);
+      this.pendingNotes.push(`[Shared task memory — notes posted by other agents on this task]\n${lines.join("\n")}`);
     }
   }
 
@@ -339,7 +423,7 @@ export class Agent {
       if (!result.compacted || !result.payload) {
         return result.thrashingError ?? result.message ?? "Session is already compact.";
       }
-      this.reloadProjectMemory();
+      this.afterCompaction();
       return `Compacted context: ${result.payload.preTokens} -> ${result.payload.postTokens} tokens.`;
     } finally {
       this.activeAbort = null;
@@ -358,10 +442,19 @@ export class Agent {
     const controller = new AbortController();
     this.activeAbort = controller;
     const { events, config, store } = this.deps;
+    // Memory written last turn is folded in here: one prompt-prefix change per turn
+    // instead of one per step, so the provider cache survives the rest of the turn.
+    if (this.memoryStale) this.reloadProjectMemory();
     events.emit({ type: "turn_start", prompt: userPrompt });
 
     const envTag = buildDynamicTurnContext(this.cwd);
-    store.append("user_message", { content: `${envTag}\n${userPrompt}` });
+    let hookContext = "";
+    if (this.depth === 0 && config.hooks?.userPromptSubmit.length) {
+      const hook = await runHookEvent(config.hooks.userPromptSubmit, "userPromptSubmit", { prompt: userPrompt }, this.cwd);
+      const lines = hook.blocked ? [hook.blocked, ...hook.notes] : hook.notes;
+      if (lines.length) hookContext = `\n[userPromptSubmit hook]\n${lines.join("\n")}`;
+    }
+    store.append("user_message", { content: `${envTag}\n${userPrompt}${hookContext}` });
 
     this.deps.router.markCacheBreak(this.pinKey, "low");
     const maxSteps = config.limits.agent.maxStepsPerTurn;
@@ -370,15 +463,23 @@ export class Agent {
     let lastErrorSignature = "";
     let identicalErrorStreak = 0;
     let emptyRetries = 0;
+    let turnTokens = 0;
+    let stopHookRan = false;
+    const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
     try {
       while (steps < maxSteps) {
+        if (tokenBudget > 0 && turnTokens >= tokenBudget) {
+          events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens}/${tokenBudget}). Send another message to continue.` });
+          break;
+        }
         if (controller.signal.aborted) {
           events.emit({ type: "turn_end", steps, aborted: true });
           return { finalText, steps, aborted: true };
         }
         steps++;
+        this.injectSharedMemory();
         const isLastStep = steps === maxSteps;
         if (isLastStep && maxSteps > 1) {
           this.pendingNotes.push(
@@ -401,7 +502,7 @@ export class Agent {
           events.emit({ type: "error", message: prepared.error });
           break;
         }
-        if (prepared.compacted) this.reloadProjectMemory();
+        if (prepared.compacted) this.afterCompaction();
 
         const requestMessages: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...prepared.messages];
         if (this.pendingNotes.length > 0) {
@@ -421,6 +522,16 @@ export class Agent {
         if (usage) {
           this.context.recordUsage(usage, rawEstimate);
           this.totalSessionTokens += usage.promptTokens + usage.completionTokens;
+          turnTokens += usage.promptTokens + usage.completionTokens;
+          recordUsage({
+            ts: Date.now(),
+            sessionId: this.options.logSessionId ?? store.sessionId,
+            agent: this.name,
+            provider: this.activeModelRef.providerId,
+            model: this.activeModelRef.modelId,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+          });
           events.emit({
             type: "usage",
             usage,
@@ -461,6 +572,14 @@ export class Agent {
           if (this.steeringQueue.length > 0 && !controller.signal.aborted) {
             this.drainSteering();
             continue;
+          }
+          if (!stopHookRan && this.depth === 0 && config.hooks?.stop.length && !controller.signal.aborted) {
+            stopHookRan = true;
+            const stop = await runHookEvent(config.hooks.stop, "stop", { finalText }, this.cwd);
+            if (stop.blocked) {
+              store.append("user_message", { content: `[stop hook] ${stop.blocked}` });
+              continue;
+            }
           }
           completedNaturally = true;
           break;
@@ -514,14 +633,24 @@ export class Agent {
               askUser: this.depth === 0 ? this.deps.askUser : undefined,
               getPermissionMode: () => this.deps.permissions.getMode(),
               setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
+              sharedMemory: this.deps.shared,
+              todos: this.todoState,
               spawnSubAgent: canSpawn
                 ? async (req) => {
+                    let wt: Worktree | undefined;
                     try {
-                      return await this.spawn(req.subagentType ?? "explore", {
+                      if (req.isolation === "worktree") {
+                        wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
+                      }
+                      const res = await this.spawn(req.subagentType ?? "explore", {
                         description: req.description,
                         attributionNodeId: attributionId,
-                      }).run(req.prompt, controller.signal);
+                        ...(wt ? { workspaceRoot: wt.path, cwd: wt.path } : {}),
+                      }).run(req.prompt, req.signal ?? controller.signal);
+                      const outcome = wt ? await finishWorktree(wt) : undefined;
+                      return outcome ? { ...res, worktree: outcome.summary } : res;
                     } catch (err) {
+                      if (wt) await finishWorktree(wt).catch(() => undefined);
                       return {
                         ok: false,
                         finalText: "",
@@ -537,7 +666,7 @@ export class Agent {
             this.deps.permissions
           );
 
-          if (tc.name === "memory_write" && result.ok) this.reloadProjectMemory();
+          if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -556,6 +685,7 @@ export class Agent {
             durationMs,
           });
 
+          this.loopDetector.record(tc.name, tc.arguments, parsedArgs, result.ok);
           if (!result.ok) {
             const sig = `${tc.name}::${tc.arguments}::${result.output.slice(0, 120)}`;
             if (sig === lastErrorSignature) {
@@ -585,6 +715,9 @@ export class Agent {
           });
           identicalErrorStreak = 0;
         }
+
+        const loopNote = this.loopDetector.check();
+        if (loopNote) this.pendingNotes.push(`[System Guard] ${loopNote}`);
 
         this.drainSteering();
       }
@@ -647,8 +780,12 @@ export class Agent {
         reason: "overflow",
       });
       if (!res.compacted) throw err;
-      this.reloadProjectMemory();
+      this.afterCompaction();
       const compacted: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...reconstructActiveMessages(store)];
+      if (this.pendingNotes.length > 0) {
+        compacted.push({ role: "user", content: this.pendingNotes.join("\n") });
+        this.pendingNotes = [];
+      }
       return this.streamWithOverflowRecovery(compacted, modelSpec, signal, toolsEnabled, toolTokens, true);
     }
   }
