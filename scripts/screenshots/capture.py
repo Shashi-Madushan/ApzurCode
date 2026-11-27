@@ -37,6 +37,8 @@ def session(cols, rows, steps, extra=()):
     for kind, arg, wait in steps:
         if kind == "type":
             os.write(fd, arg.encode())
+        elif kind == "wheel":
+            os.write(fd, (("\x1b[<%d;10;10M" % (65 if arg == "down" else 64)) * 3).encode())
         elif kind == "click":
             tmp = os.path.join(OUT, "_click.ansi")
             open(tmp, "wb").write(bytes(buf))
@@ -104,6 +106,7 @@ try:
             ("shot", "click-picker", 0.1),
         ],
     )
+    session(120, 34, [("type", "/", 0.6), ("wheel", "down", 0.5), ("shot", "wheel-suggest", 0.1)])
     session(70, 28, [("shot", "narrow", 0.2)])
 finally:
     server.kill()

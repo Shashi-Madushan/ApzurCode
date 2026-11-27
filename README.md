@@ -45,7 +45,7 @@ These are captured from the real TUI running against a scripted local provider (
 
 <img src="docs/images/tui-narrow.svg" alt="Compact header and short footer in a 70 column terminal" width="560">
 
-**Mouse.** The wheel scrolls the conversation and moves through any panel list. A click on a permission choice answers it, on a model picks it, on a session or provider row selects it (click a session again to resume it), and on an `@` or `/` suggestion fills it into the prompt. Hold Shift (or Option in some terminals) to select text instead.
+**Mouse.** The wheel scrolls the conversation and moves through any panel list, including the `@` and `/` suggestion popups while they are open. A click on a permission choice answers it, on a model picks it, on a session or provider row selects it (click a session again to resume it), and on an `@` or `/` suggestion fills it into the prompt. Hold Shift (or Option in some terminals) to select text instead.
 
 Regenerate them after UI changes with `scripts/screenshots/run.sh` (needs `bun` and `python3`).
 

@@ -863,6 +863,11 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           scheduleRender();
           continue;
         }
+        if (ev.type === "wheel" && suggestions.length > 0) {
+          suggestionIdx = Math.max(0, Math.min(suggestions.length - 1, suggestionIdx + (ev.direction === "up" ? -1 : 1)));
+          scheduleRender();
+          continue;
+        }
         if (ev.type === "pageup" || (ev.type === "wheel" && ev.direction === "up")) {
           scrollOffset += ev.type === "pageup" ? 10 : 3;
           scheduleRender();
