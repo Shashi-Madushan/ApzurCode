@@ -153,6 +153,14 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 
 *\*In `auto` mode, safe read-only shell commands (`ls`, `pwd`, `cat`, `git status/diff/log`, `rg`, etc.) run without prompting.*
 
+### Subagents, Sandbox, Hooks & Usage
+- **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels.
+- **Loop guard:** repeated identical calls, or repeated failures on one file with changing arguments, add a corrective note to the next request. `limits.agent.maxTokensPerTurn` (off by default) caps a turn's spend.
+- **Bash sandbox:** set `"sandbox": true` in `~/.apzur/settings.json` to confine bash writes to the workspace, `allowedDirs` and temp dirs (seatbelt on macOS, bubblewrap on Linux). Global setting only; skipped if the tool is missing.
+- **Hooks (global settings only):** `preToolUse`, `postToolUse`, `userPromptSubmit` and `stop`. Exit code 2 blocks; stdout on exit 0 is shown to the model.
+- **Instructions:** `AGENTS.md` files are loaded from the git root down to the working directory, and a line `@file.md` imports a file from the same tree.
+- **Usage:** every model call is appended to `~/.apzur/usage.jsonl` (session, agent, model, tokens).
+
 ### Permission Modes & Pre-Edit Checkpoints
 - **`plan`:** Read-only exploration; blocks all file edits and shell mutations.
 - **`manual`:** Prompts via a floating modal (`←/→` + `Enter`, or `y`/`a`/`n`) before every mutating tool call.

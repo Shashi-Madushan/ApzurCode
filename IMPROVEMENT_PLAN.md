@@ -55,7 +55,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | M6 | P2 | No memory is shared between agents. A subagent returns one report; siblings repeat each other's exploration and the parent never sees intermediate findings. | `src/tools/task.ts` returns `res.finalText` only | Task-scoped blackboard shared by the whole agent tree, journaled in the session | This branch |
 | M7 | P2 | No user-level memory. Preferences learned in one project never reach another. | `src/core/prompt-builder.ts:9-18` | `scope: "user"` writing `~/.apzur/USER.md` | This branch |
 | M8 | P2 | Memory is injected whole, up to 200 lines / 25 KB into every request of every agent, with no relevance filtering and no detail files to load on demand. | `src/core/prompt-builder.ts:15-17` | Index plus topic files, retrieved by relevance | Phase 3 |
-| M9 | P2 | One instruction file, found by walking up to the git root. Sub-project `AGENTS.md` files in a monorepo and `@import` references are unsupported. | `src/session/project-memory.ts:33-47` | Root-to-cwd chain, imports, nested files loaded when their directory is touched | Phase 5 |
+| M9 | P2 | One instruction file, found by walking up to the git root. Sub-project `AGENTS.md` files in a monorepo and `@import` references are unsupported. | `src/session/project-memory.ts:33-47` | Root-to-cwd chain and `@imports` done; lazy loading of nested files still open | Partial |
 | M10 | P2 | Auto memory sits in the system prompt, the most trusted position, and is written without review in `auto` mode. A prompt injection can persist into every later session. Sanitising and labelling reduce this but do not prevent it. | `src/core/prompt-builder.ts:16`, `src/tools/permissions.ts:87-92` | Provenance per note, a review command, separation of instructions from facts | Phase 3 |
 
 ### 4.2 Agent runtime and multi-agent
@@ -76,7 +76,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | ID | Sev | Finding | Evidence | Fix | Status |
 | :-- | :-- | :--- | :--- | :--- | :--- |
 | S1 | P0 | Wildcard allow rules skip the sensitive-path guard. In the **default** mode, `bash(git diff*)` and `bash(ls*)` auto-approve `git diff --no-index ~/.ssh/id_rsa /dev/null`, `git diff --no-index .env /dev/null` and `ls -la ~/.ssh`. The first audit closed this for `auto` mode only. | Reproduced with `createDefaultConfig()` in `accept-edits`: all four probe commands returned `allow` | A wildcard rule never matches a command that names a sensitive path | This branch |
-| S2 | P1 | No OS sandbox. Bash runs with the user's full permissions. | `src/tools/bash.ts:59-63` | seatbelt on macOS, bubblewrap or landlock on Linux | Phase 4 |
+| S2 | P1 | No OS sandbox. Bash runs with the user's full permissions. | `src/tools/bash.ts:59-63` | Opt-in `sandbox` setting: seatbelt (macOS) and bubblewrap (Linux), writes confined | Partial (network not restricted, off by default) |
 | S3 | P1 | Secret scrubbing is a blocklist regex. A key named without `API_KEY`, `TOKEN`, `SECRET` and so on (for example `AWS_ACCESS_KEY_ID`) is handed to every command. | `src/tools/shell-env.ts:1` | Blocklist widened (cloud keys, cookies, DSNs); full allowlist still open | Partial |
 | S4 | P2 | `/rewind` restores the files of one node. The conversation is not rewound and bash side effects are invisible. | `src/tui/slash-commands.ts:194-203` | Checkpoint around bash, rewind files and conversation to a user turn | Phase 4 |
 | S5 | P2 | Denying a permission gives the model no reason. | `src/tools/permissions.ts:167` | Already returns the denial reason to the model | Done |
@@ -96,7 +96,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | ID | Sev | Finding | Evidence | Fix | Status |
 | :-- | :-- | :--- | :--- | :--- | :--- |
 | X1 | P2 | No web search, image input, notebook editing or editor diagnostics. | `src/tools/registry.ts` | Add tools | Phase 5 |
-| X2 | P2 | Hooks cover only `preToolUse` and `postToolUse`, block by exit code, and their output never reaches the model. | `src/tools/hooks.ts` | Session, prompt, compaction and stop hooks with feedback | Phase 5 |
+| X2 | P2 | Hooks cover only `preToolUse` and `postToolUse`, block by exit code, and their output never reaches the model. | `src/tools/hooks.ts` | `userPromptSubmit` and `stop` hooks added; post-tool output now reaches the model; session and compaction hooks open | Partial |
 | X3 | P2 | MCP is tools over stdio only: no resources, prompts, roots, reconnects or list-changed. | `src/mcp/client.ts` | Wider client | Phase 5 |
 | X4 | P2 | The system prompt is thin: no guidance on memory, verification discipline or progress reporting, and no tuning for small free-tier models. | `src/core/profiles.ts:19-43` | Memory guidance added here; the rest in Phase 5 | This branch (partial) |
 
@@ -106,7 +106,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | :-- | :-- | :--- | :--- | :--- | :--- |
 | E1 | P2 | No integration or evaluation suite. Every test mocks `fetch`; the compaction probes and edit-format matrix in PRD §7 were never built, so agent quality cannot be measured across models. | `tests/unit/` | Fake-provider server, probe suite, model matrix | Phase 6 |
 | E2 | P3 | Sessions have no title or summary index, no cross-session search, and entries carry no schema version. | `src/session/store.ts:15-29, 55-59` | Session index, versioned entries | Phase 7 |
-| E3 | P3 | No cost accounting, tracing or telemetry. | None present | Token and cost ledger per session, optional tracing | Phase 7 |
+| E3 | P3 | No cost accounting, tracing or telemetry. | None present | Token ledger `~/.apzur/usage.jsonl` with summaries; cost and tracing open | Partial |
 | E4 | P3 | Docs drift: README and PRD still reference `agent-loop.ts`, `rate-limiter.ts` and `forge`; `engines.node >= 22.6` predates default type stripping. | `README.md`, `package.json` | README memory and tool sections updated here; the rest in Phase 6 | This branch (partial) |
 
 ## 5. Target architecture

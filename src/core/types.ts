@@ -82,6 +82,8 @@ export interface AgentConfig {
     maxOutputBytes: number;
   };
   allowedDirs: string[];
+  /** Confine bash writes to the workspace (seatbelt on macOS, bubblewrap on Linux). Global setting only. */
+  sandbox: boolean;
   ignoredProjectSettings: string[];
   sessionRetentionDays: number;
   hooks: HooksConfig;
@@ -96,6 +98,8 @@ export interface HookRule {
 export interface HooksConfig {
   preToolUse: HookRule[];
   postToolUse: HookRule[];
+  userPromptSubmit: HookRule[];
+  stop: HookRule[];
 }
 
 export interface McpServerConfig {

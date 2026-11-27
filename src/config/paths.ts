@@ -162,6 +162,10 @@ export function ensureDir(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true });
 }
 
+export function getUsageLogPath(): string {
+  return join(getAppHome(), "usage.jsonl");
+}
+
 export function getRouterStatePath(): string {
   return join(getAppHome(), "router-state.json");
 }

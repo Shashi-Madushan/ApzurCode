@@ -226,3 +226,23 @@ describe("memory_write tool", () => {
       expect(text).not.toContain("later note 0");
     }));
 });
+
+describe("instruction hierarchy", () => {
+  test("loads root to cwd chain and expands @imports inside the directory", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { loadProjectMemory } = await import("../../src/session/project-memory.ts");
+    const root = mkdtempSync(join(tmpdir(), "apzur-chain-"));
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, "pkg"));
+    writeFileSync(join(root, "AGENTS.md"), "ROOT RULE\n@extra.md\n");
+    writeFileSync(join(root, "extra.md"), "IMPORTED RULE\n");
+    writeFileSync(join(root, "pkg", "AGENTS.md"), "PKG RULE\n");
+    const ctx = loadProjectMemory(join(root, "pkg"));
+    expect(ctx.repoInstructions).toContain("ROOT RULE");
+    expect(ctx.repoInstructions).toContain("IMPORTED RULE");
+    expect(ctx.repoInstructions!.indexOf("ROOT RULE")).toBeLessThan(ctx.repoInstructions!.indexOf("PKG RULE"));
+    expect(ctx.repoInstructionsPath).toBe(join(root, "pkg", "AGENTS.md"));
+  });
+});

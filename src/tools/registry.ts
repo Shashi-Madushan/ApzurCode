@@ -1,6 +1,6 @@
 import type { ToolSchema } from "../providers/types.ts";
 import { bashTool } from "./bash.ts";
-import { runHooks } from "./hooks.ts";
+import { runHookEvent, runHooks } from "./hooks.ts";
 import { bashKillTool, bashOutputTool } from "./background.ts";
 import { editFileTool } from "./edit-file.ts";
 import { globTool } from "./glob.ts";
@@ -124,7 +124,11 @@ export class ToolRegistry {
 
     try {
       const result = await tool.execute(parsedArgs, ctx);
-      if (hooks?.postToolUse.length) await runHooks(hooks.postToolUse, name, parsedArgs, ctx.cwd, result.output);
+      if (hooks?.postToolUse.length) {
+        const post = await runHookEvent(hooks.postToolUse, name, { tool: name, args: parsedArgs, output: result.output }, ctx.cwd);
+        const feedback = post.blocked ? [post.blocked, ...post.notes] : post.notes;
+        if (feedback.length) result.output = `${result.output}\n\n[postToolUse hook]\n${feedback.join("\n")}`;
+      }
       return result;
     } catch (err) {
       return { ok: false, output: `Tool "${name}" threw an error: ${(err as Error).message}` };

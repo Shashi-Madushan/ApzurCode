@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { DEFAULT_LIMITS, type LimitsConfig } from "../config/limits.ts";
 import { getGlobalAgentsMdPath, getProjectMemoryPath, getUserMemoryPath } from "../config/paths.ts";
 
@@ -30,20 +30,57 @@ export function readCappedFile(
   return capText(readFileSync(filePath, "utf8"), maxLines, maxBytes, keep).trim() || null;
 }
 
-function findRepoInstructionsFile(startDir: string): string | null {
+function findInstructionsIn(dir: string): string | null {
+  for (const filename of INSTRUCTION_FILENAMES) {
+    const candidate = join(dir, filename);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Instruction files from the git root (or the nearest ancestor with one) down to startDir, outermost first. */
+export function findInstructionChain(startDir: string): string[] {
+  const dirs: string[] = [];
   let cur = resolve(startDir);
   for (let depth = 0; depth < 8; depth++) {
-    for (const filename of INSTRUCTION_FILENAMES) {
-      const candidate = join(cur, filename);
-      if (existsSync(candidate)) return candidate;
-    }
-    // Stop walking up once we pass the git root
+    dirs.unshift(cur);
     if (existsSync(join(cur, ".git"))) break;
     const parent = dirname(cur);
     if (parent === cur) break;
     cur = parent;
   }
-  return null;
+  const found: string[] = [];
+  for (const dir of dirs) {
+    const file = findInstructionsIn(dir);
+    if (file) found.push(file);
+  }
+  return found;
+}
+
+const IMPORT_LINE = /^@(\S+\.(?:md|txt))\s*$/;
+
+function expandImports(file: string, text: string): string {
+  const base = dirname(file);
+  return text
+    .split("\n")
+    .map((line) => {
+      const m = IMPORT_LINE.exec(line.trim());
+      if (!m) return line;
+      const target = resolve(base, m[1]!);
+      const rel = relative(base, target);
+      if (rel.startsWith("..") || isAbsolute(rel) || !existsSync(target)) return line;
+      return `<!-- imported from ${rel} -->\n${readFileSync(target, "utf8").trim()}`;
+    })
+    .join("\n");
+}
+
+function loadInstructionChain(chain: string[], maxLines: number, maxBytes: number): string | null {
+  if (chain.length === 0) return null;
+  const parts = chain.map((file) => {
+    const raw = expandImports(file, readFileSync(file, "utf8")).trim();
+    return chain.length === 1 ? raw : `<!-- ${file} -->\n${raw}`;
+  });
+  return capText(parts.join("\n\n"), maxLines, maxBytes).trim() || null;
 }
 
 export interface LoadedProjectContext {
@@ -66,14 +103,13 @@ export function loadProjectMemory(
     memoryLimits.maxGlobalInstructionsBytes
   );
 
-  const repoInstructionsPath = findRepoInstructionsFile(workspaceRoot);
-  const repoInstructions = repoInstructionsPath
-    ? readCappedFile(
-        repoInstructionsPath,
-        memoryLimits.maxRepoInstructionsLines,
-        memoryLimits.maxRepoInstructionsBytes
-      )
-    : null;
+  const chain = findInstructionChain(workspaceRoot);
+  const repoInstructionsPath = chain.length > 0 ? chain[chain.length - 1]! : null;
+  const repoInstructions = loadInstructionChain(
+    chain,
+    memoryLimits.maxRepoInstructionsLines,
+    memoryLimits.maxRepoInstructionsBytes
+  );
 
   const userMemoryPath = getUserMemoryPath();
   const userMemory = readCappedFile(userMemoryPath, memoryLimits.maxMemoryLines, memoryLimits.maxMemoryBytes, "tail");

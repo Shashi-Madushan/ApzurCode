@@ -1,3 +1,5 @@
+import { recordUsage } from "./usage-ledger.ts";
+import { runHookEvent } from "../tools/hooks.ts";
 import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
 import { LoopDetector } from "./loop-detector.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
@@ -446,7 +448,13 @@ export class Agent {
     events.emit({ type: "turn_start", prompt: userPrompt });
 
     const envTag = buildDynamicTurnContext(this.cwd);
-    store.append("user_message", { content: `${envTag}\n${userPrompt}` });
+    let hookContext = "";
+    if (this.depth === 0 && config.hooks?.userPromptSubmit.length) {
+      const hook = await runHookEvent(config.hooks.userPromptSubmit, "userPromptSubmit", { prompt: userPrompt }, this.cwd);
+      const lines = hook.blocked ? [hook.blocked, ...hook.notes] : hook.notes;
+      if (lines.length) hookContext = `\n[userPromptSubmit hook]\n${lines.join("\n")}`;
+    }
+    store.append("user_message", { content: `${envTag}\n${userPrompt}${hookContext}` });
 
     this.deps.router.markCacheBreak(this.pinKey, "low");
     const maxSteps = config.limits.agent.maxStepsPerTurn;
@@ -456,6 +464,7 @@ export class Agent {
     let identicalErrorStreak = 0;
     let emptyRetries = 0;
     let turnTokens = 0;
+    let stopHookRan = false;
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
@@ -514,6 +523,15 @@ export class Agent {
           this.context.recordUsage(usage, rawEstimate);
           this.totalSessionTokens += usage.promptTokens + usage.completionTokens;
           turnTokens += usage.promptTokens + usage.completionTokens;
+          recordUsage({
+            ts: Date.now(),
+            sessionId: this.options.logSessionId ?? store.sessionId,
+            agent: this.name,
+            provider: this.activeModelRef.providerId,
+            model: this.activeModelRef.modelId,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+          });
           events.emit({
             type: "usage",
             usage,
@@ -554,6 +572,14 @@ export class Agent {
           if (this.steeringQueue.length > 0 && !controller.signal.aborted) {
             this.drainSteering();
             continue;
+          }
+          if (!stopHookRan && this.depth === 0 && config.hooks?.stop.length && !controller.signal.aborted) {
+            stopHookRan = true;
+            const stop = await runHookEvent(config.hooks.stop, "stop", { finalText }, this.cwd);
+            if (stop.blocked) {
+              store.append("user_message", { content: `[stop hook] ${stop.blocked}` });
+              continue;
+            }
           }
           completedNaturally = true;
           break;
