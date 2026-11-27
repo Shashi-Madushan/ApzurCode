@@ -10,6 +10,7 @@ export interface AidlcHost {
   ask(question: string, info?: AskInfo): Promise<string | null>;
   say(text: string): void;
   setWriteScope?(scope: string[] | null): void;
+  auto?: boolean;
 }
 
 export type AskInfo = { type: "questions"; title: string; file: string } | { type: "gate"; title: string; file: string };
@@ -177,8 +178,8 @@ async function answerQuestions(host: AidlcHost, task: AidlcTask, state: AidlcSta
     appendAudit(host.root, { heading: `${step.label}: questions`, response: `Waiting for answers in ${step.questions}` });
     const reply = await host.ask(`Please answer the questions in ${step.questions} (fill in each [Answer]: tag), then reply "done".`, { type: "questions", title: step.label, file: step.questions });
     if (reply === null) return cancelled(host, step.label);
-    appendAudit(host.root, { heading: `${step.label}: questions answered`, input: reply });
-    const note = "The user answered the questions file. Read it, check for contradictions or vague answers (add follow-up questions with empty [Answer]: tags if needed), then finish the step output.";
+    appendAudit(host.root, { heading: `${step.label}: questions answered`, input: reply, context: host.auto ? "auto-answered" : undefined });
+    const note = `The user answered the questions file${reply.trim() ? ` and said: ${reply.trim()}` : ""}. Read it, check for contradictions or vague answers (add follow-up questions with empty [Answer]: tags if needed), then finish the step output.`;
     if (!(await runOnce(host, task, state, step, note))) return false;
   }
   return true;
@@ -232,7 +233,7 @@ async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step
       return "aborted";
     }
     const approved = APPROVE.test(reply);
-    appendAudit(host.root, { heading: `${step.label}: approval`, input: reply, context: approved ? "approved" : "changes requested" });
+    appendAudit(host.root, { heading: `${step.label}: approval`, input: reply, context: approved ? (host.auto ? "auto-approved" : "approved") : "changes requested" });
     if (approved) return "done";
     extra = `The user reviewed ${step.output} and requested changes. Update the files, then finish.\nUser feedback: ${reply}`;
   }

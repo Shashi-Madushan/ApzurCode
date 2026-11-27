@@ -6,6 +6,7 @@ import { SessionStore } from "../session/store.ts";
 import { CheckpointManager } from "../tools/checkpoints.ts";
 import { PermissionEngine } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
+import { runAidlc, type AidlcResult, type AskInfo } from "../aidlc/driver.ts";
 import { Agent } from "./agent.ts";
 import { EventBus } from "./events.ts";
 import type { PermissionMode, ProviderModelRef } from "./types.ts";
@@ -21,6 +22,15 @@ export interface HeadlessPromptOptions {
   continueLast?: boolean;
   allowRules?: string[];
   maxSteps?: number;
+  aidlc?: boolean;
+  autoApprove?: boolean;
+}
+
+export const AUTO_ANSWER =
+  "Nobody is available to answer. For every open question choose the most reasonable option yourself, write it after its [Answer]: tag, and list each assumption in your output.";
+
+export function autoReply(info?: AskInfo): string {
+  return info?.type === "questions" ? AUTO_ANSWER : "approve";
 }
 
 export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<number> {
@@ -83,8 +93,25 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   process.once("SIGTERM", abort);
 
   let result: { finalText: string; steps: number; aborted: boolean };
+  let aidlcOutcome: AidlcResult | undefined;
   try {
-    result = await agent.runTurn(params.prompt);
+    if (params.aidlc) {
+      aidlcOutcome = await runAidlc(
+        {
+          root: params.workspaceRoot,
+          auto: true,
+          runStage: (prompt) => agent.runTurn(prompt),
+          setWriteScope: (scope) => agent.setWriteScope(scope),
+          ask: async (_question, info) => autoReply(info),
+          say: (text) => process.stderr.write(`${text}\n`),
+        },
+        params.prompt
+      );
+      if (!aidlcOutcome.completed) hadError = true;
+      result = { finalText: aidlcOutcome.completed ? "AI-DLC complete" : `AI-DLC stopped at ${aidlcOutcome.stoppedAt ?? "start"}`, steps: 0, aborted: false };
+    } else {
+      result = await agent.runTurn(params.prompt);
+    }
   } catch (err) {
     hadError = true;
     process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
@@ -97,7 +124,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   if (params.outputFormat === "json") {
     process.stdout.write(
       JSON.stringify(
-        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, cachedTokens, tools: toolLog, routes: router.getTrace(), error: hadError },
+        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, cachedTokens, tools: toolLog, routes: router.getTrace(), error: hadError, ...(aidlcOutcome ? { aidlc: aidlcOutcome } : {}) },
         null,
         2
       ) + "\n"
