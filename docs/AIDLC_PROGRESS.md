@@ -33,11 +33,15 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - [x] Stage routing: `- <stage-id>: run|skip — reason` lines in earlier outputs decide conditional stages
 - [x] Live TUI check
 
-### Phase 3: Construction
-- [ ] Per-unit loop: functional-design, nfr-requirements, nfr-design, infrastructure-design (conditional)
-- [ ] code-generation: plan, approval, step-by-step generation with checkbox updates
-- [ ] build-and-test files
-- [ ] Request Changes loop, resume mid-unit
+### Phase 3: Construction (done)
+- [x] Per-unit loop in build order: functional-design, nfr-requirements, nfr-design, infrastructure-design (conditional, plan then generate), code-generation (always)
+- [x] Units read from the `## Units` list in unit-of-work.md, slugged; a single unit `main` when units-generation was skipped
+- [x] State keys per unit (`code-generation@api`), `## Units` and `## Construction` sections in aidlc-state.md
+- [x] Per-unit routing overrides: `- functional-design@worker: skip — reason`; nfr-design is skipped when nfr-requirements was
+- [x] code-generation: plan, approval, step-by-step generation with checkbox tracking; code goes in the workspace root, summary in aidlc-docs
+- [x] build-and-test: runs the real build and tests, records the results, takes feedback at its gate
+- [x] Request Changes loop, resume mid-unit, and resume of a Phase 2 state file
+- [x] Live TUI check with two units
 
 ### Phase 4: polish
 - [ ] TUI gate and question panels (click to answer)
@@ -62,3 +66,6 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - Rough edges fixed: `/aidlc` line echoed, composer title shows when a reply is expected, Esc cancels a waiting gate (audit logs it, `/aidlc resume` continues), and a resumed stage is told not to redo an already answered questions file.
 - Phase 2 done: 199 tests pass, tsc clean, live pty run walked questions, plan gates, routing skips (reverse-engineering, units-generation) and finished. New state value `planned` marks an approved plan awaiting generation.
 - Phase 2 notes: routing lines are the contract between stages (a missing line means run, except reverse-engineering which skips). In 1.x, Units Generation requires Application Design; here units can still run when design is skipped, and the routing decision is the user's call at the Workflow Planning gate. Prompts for user-stories and units-generation follow the 1.x detail files; application-design and reverse-engineering prompts are written from the core workflow and not yet compared to their detail files.
+- Phase 3 done: 205 tests pass, tsc clean, live pty run built two units (api, worker) and ran build-and-test; real code files landed in the workspace root, docs in aidlc-docs.
+- Phase 3 notes: functional-design, nfr-requirements, nfr-design and infrastructure-design skip by default unless Workflow Planning routes them to run; code-generation and build-and-test always run. Operations is a placeholder, as in 1.x. Construction prompts follow functional-design, code-generation and build-and-test from the 1.x detail files; nfr and infrastructure prompts come from the core workflow.
+- Open risks: write scope is still only stated in prompts, not enforced; no real-model run yet.

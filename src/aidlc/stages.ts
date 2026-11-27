@@ -16,11 +16,17 @@ export interface AidlcStage {
   conditional?: boolean;
   skipByDefault?: boolean;
   plan?: AidlcPlanPart;
+  perUnit?: boolean;
+  requires?: string;
+  rules?: string;
 }
 
 export const DOCS_DIR = "aidlc-docs";
 const INCEPTION = `${DOCS_DIR}/inception`;
 const DESIGN = `${INCEPTION}/application-design`;
+const BUILD = `${DOCS_DIR}/construction/build-and-test`;
+const unitDir = `${DOCS_DIR}/construction/{unit}`;
+const unitPlan = (name: string) => `${DOCS_DIR}/construction/plans/{unit}-${name}-plan.md`;
 
 const ROUTING = "Under a `## Stage routing` heading write one line per stage in the form `- <stage-id>: run|skip — <reason>`";
 
@@ -86,7 +92,7 @@ Each story has an id (US-1, US-2, ...), "As a <persona> I want <goal> so that <b
     output: `${INCEPTION}/workflow-plan.md`,
     inputs: ["workspace-detection", "reverse-engineering", "requirements-analysis", "user-stories"],
     prompt: `Plan how the rest of the work will be done, with a depth (minimal, standard, comprehensive) for each stage that runs.
-${ROUTING} for each of: application-design (new components or services, or business rules that need defining), units-generation (the system needs splitting into several units of work), functional-design, nfr-requirements, nfr-design, infrastructure-design, code-generation, build-and-test.
+${ROUTING} for each of: application-design (new components or services, or business rules that need defining), units-generation (the system needs splitting into several units of work), functional-design (new data models or complex business logic), nfr-requirements (performance, security or scalability needs, or a tech stack still to choose), nfr-design, infrastructure-design (new infrastructure or deployment), code-generation, build-and-test. The construction stages run once per unit; to treat one unit differently write \`- <stage-id>@<unit-name>: run|skip — <reason>\`.
 Break the work into units (one unit if the change is small), with the build order and the risks. Keep it under 60 lines. The user can override your choices at the approval step.`,
   },
   {
@@ -117,10 +123,100 @@ Reuse existing components in brownfield code instead of duplicating them.`,
       prompt: `Write a plan for splitting the system into units of work with a [ ] checkbox on every step. Ask questions about story grouping, dependencies, team ownership, deployment and scaling differences, business domains and (greenfield only) code organisation.`,
     },
     prompt: `Follow the approved plan. Write in ${DESIGN}/:
-- unit-of-work.md: a \`## Units\` section with one line per unit in the form \`- <unit-name>: <responsibility>\`, then details per unit and, for greenfield, the code organisation.
+- unit-of-work.md: a \`## Units\` section with one line per unit, in build order (dependencies first), in the form \`- <unit-name>: <responsibility>\`, then details per unit and, for greenfield, the code organisation.
 - unit-of-work-dependency.md: dependency matrix and build order.
 - unit-of-work-story-map.md: which stories belong to which unit (skip if there are no stories).
 Every story must be assigned to a unit.`,
+  },
+  {
+    id: "functional-design",
+    title: "Functional Design",
+    phase: "construction",
+    perUnit: true,
+    gate: true,
+    conditional: true,
+    skipByDefault: true,
+    output: `${unitDir}/functional-design/business-logic-model.md`,
+    inputs: ["requirements-analysis", "user-stories", "application-design", "units-generation"],
+    plan: {
+      output: unitPlan("functional-design"),
+      prompt: `Write a plan for the detailed, technology-agnostic business design of this unit, with a [ ] checkbox on every step. Ask questions about business logic and workflows, domain entities and relationships, business rules and validation, data flow, integrations, error handling and edge cases (and UI components if the unit has a frontend).`,
+    },
+    prompt: `Follow the approved plan. Write in ${unitDir}/functional-design/: business-logic-model.md (workflows and algorithms), business-rules.md (rules, validation, constraints), domain-entities.md (entities and relationships), and frontend-components.md only if the unit has a UI. No infrastructure concerns here.`,
+  },
+  {
+    id: "nfr-requirements",
+    title: "NFR Requirements",
+    phase: "construction",
+    perUnit: true,
+    gate: true,
+    conditional: true,
+    skipByDefault: true,
+    output: `${unitDir}/nfr-requirements/nfr-requirements.md`,
+    inputs: ["requirements-analysis", "application-design", "functional-design"],
+    plan: {
+      output: unitPlan("nfr-requirements"),
+      prompt: `Write a plan for assessing this unit's non-functional requirements, with a [ ] checkbox on every step. Ask questions about scalability, performance targets, availability, security, reliability, maintainability and technology choices.`,
+    },
+    prompt: `Follow the approved plan. Write in ${unitDir}/nfr-requirements/: nfr-requirements.md (measurable targets per category) and tech-stack-decisions.md (choices with reasons).`,
+  },
+  {
+    id: "nfr-design",
+    title: "NFR Design",
+    phase: "construction",
+    perUnit: true,
+    gate: true,
+    conditional: true,
+    skipByDefault: true,
+    requires: "nfr-requirements",
+    output: `${unitDir}/nfr-design/nfr-design-patterns.md`,
+    inputs: ["functional-design", "nfr-requirements"],
+    plan: {
+      output: unitPlan("nfr-design"),
+      prompt: `Write a plan for turning the NFR requirements into design patterns and logical components for this unit, with a [ ] checkbox on every step. Ask questions about resilience, scalability, performance and security patterns.`,
+    },
+    prompt: `Follow the approved plan. Write in ${unitDir}/nfr-design/: nfr-design-patterns.md (patterns chosen and where they apply) and logical-components.md (queues, caches and similar components).`,
+  },
+  {
+    id: "infrastructure-design",
+    title: "Infrastructure Design",
+    phase: "construction",
+    perUnit: true,
+    gate: true,
+    conditional: true,
+    skipByDefault: true,
+    output: `${unitDir}/infrastructure-design/infrastructure-design.md`,
+    inputs: ["functional-design", "nfr-requirements", "nfr-design"],
+    plan: {
+      output: unitPlan("infrastructure-design"),
+      prompt: `Write a plan for mapping this unit onto infrastructure, with a [ ] checkbox on every step. Ask questions about deployment environment, compute, storage, networking, monitoring and cloud services.`,
+    },
+    prompt: `Follow the approved plan. Write in ${unitDir}/infrastructure-design/: infrastructure-design.md (services and resources) and deployment-architecture.md.`,
+  },
+  {
+    id: "code-generation",
+    title: "Code Generation",
+    phase: "construction",
+    perUnit: true,
+    gate: true,
+    output: `${unitDir}/code/code-summary.md`,
+    inputs: ["requirements-analysis", "user-stories", "application-design", "units-generation", "functional-design", "nfr-requirements", "nfr-design", "infrastructure-design"],
+    rules: `Application code goes in the workspace root following the project's existing structure, never in ${DOCS_DIR}/. Only the markdown summary goes in ${unitDir}/code/. In existing code modify files in place; never create copies such as name_new.ts. Do not start any later stage; do not ask questions in chat. End with a short summary of what you produced.`,
+    plan: {
+      output: unitPlan("code-generation"),
+      prompt: `Write a code generation plan for this unit with numbered steps and a [ ] checkbox on every step. Give exact file paths (never inside ${DOCS_DIR}/), say which stories each step covers, and for existing code list the files to modify. Cover, as they apply: project structure setup (new projects), business logic, its unit tests, API layer and tests, data layer and tests, frontend, migrations, documentation, deployment files. Ask only questions that block the plan.`,
+    },
+    prompt: `Follow the approved plan one step at a time: generate the code and its tests in the workspace root, run the unit's tests when possible, and tick each plan checkbox as soon as that step is done. Then write ${unitDir}/code/code-summary.md listing files created and modified (with paths), tests added, and anything left open.`,
+  },
+  {
+    id: "build-and-test",
+    title: "Build and Test",
+    phase: "construction",
+    gate: true,
+    output: `${BUILD}/build-and-test-summary.md`,
+    inputs: ["units-generation", "code-generation"],
+    rules: `Write documents only in ${BUILD}/. Run the real build and test commands with bash and record the actual results; if something fails, say so plainly in the summary instead of hiding it, and change application code only if the user asks for a fix. Do not ask questions in chat. End with a short summary.`,
+    prompt: `Build all units and test them. Write in ${BUILD}/: build-instructions.md (prerequisites, steps, expected output), unit-test-instructions.md, integration-test-instructions.md (scenarios between units), performance-test-instructions.md only if performance matters, and build-and-test-summary.md with what you ran, the exact results (build status, tests passed and failed) and open problems.`,
   },
 ];
 

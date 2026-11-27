@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendAudit } from "./audit.ts";
-import { loadState, newState, saveState, type AidlcState } from "./state.ts";
-import { DOCS_DIR, QUESTION_FORMAT, STAGES, questionsFile, stageById, type AidlcStage } from "./stages.ts";
+import { loadState, newState, nextTask, saveState, setUnits, statusOf, taskOf, type AidlcState, type AidlcTask } from "./state.ts";
+import { DOCS_DIR, QUESTION_FORMAT, STAGES, questionsFile, stageById } from "./stages.ts";
 
 export interface AidlcHost {
   root: string;
@@ -23,6 +23,7 @@ export interface AidlcStep {
   questions: string;
   prompt: string;
   gate: boolean;
+  planFile?: string;
 }
 
 export interface Routing {
@@ -34,6 +35,8 @@ const MAX_QUESTION_ROUNDS = 3;
 const MAX_REVISIONS = 5;
 const MAX_PLAN_NUDGES = 2;
 const APPROVE = /^\s*(y|yes|ok|approve|approved|continue|go|lgtm)\b/i;
+const UNITS_FILE = `${DOCS_DIR}/inception/application-design/unit-of-work.md`;
+const DEFAULT_RULES = `write only inside ${DOCS_DIR}/ in this stage; do not start any later stage; do not ask questions in chat. End with a short summary of what you produced.`;
 
 export function hasUnanswered(text: string): boolean {
   return /^\[Answer\]:[ \t]*$/m.test(text);
@@ -43,9 +46,24 @@ export function countUnchecked(text: string): number {
   return (text.match(/^\s*(?:[-*]\s*)?\[ \]/gm) ?? []).length;
 }
 
+export function slugUnit(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+export function parseUnits(text: string): string[] {
+  const section = text.match(/^##\s+Units\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m);
+  if (!section) return [];
+  const units: string[] = [];
+  for (const m of section[1]!.matchAll(/^[-*]\s*(?:\*\*)?`?([^:\n`*]+?)`?(?:\*\*)?\s*(?::|$)/gm)) {
+    const slug = slugUnit(m[1]!);
+    if (slug && !units.includes(slug)) units.push(slug);
+  }
+  return units;
+}
+
 export function parseRouting(text: string): Map<string, Routing> {
   const out = new Map<string, Routing>();
-  for (const m of text.matchAll(/^[-*]\s*`?([a-z][a-z-]*)`?\s*:\s*(run|skip)\b[ \t]*(?:[—–-]+[ \t]*(.*))?$/gim)) {
+  for (const m of text.matchAll(/^[-*]\s*`?([a-z][a-z-]*(?:@[a-z0-9-]+)?)`?\s*:\s*(run|skip)\b[ \t]*(?:[—–-]+[ \t]*(.*))?$/gim)) {
     out.set(m[1]!.toLowerCase(), { run: m[2]!.toLowerCase() === "run", reason: (m[3] ?? "").trim() });
   }
   return out;
@@ -55,53 +73,74 @@ function readIfExists(file: string): string | null {
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 }
 
-export function routingFor(root: string, stage: AidlcStage): Routing | undefined {
+const withUnit = (text: string, unit?: string): string => (unit ? text.replaceAll("{unit}", unit) : text);
+export const taskOutput = (task: AidlcTask): string => withUnit(task.stage.output, task.unit);
+const taskLabel = (task: AidlcTask): string => (task.unit ? `${task.stage.title} [${task.unit}]` : task.stage.title);
+
+export function routingFor(root: string, task: AidlcTask): Routing | undefined {
   let found: Routing | undefined;
   for (const earlier of STAGES) {
-    if (earlier.id === stage.id) break;
+    if (earlier.phase !== "inception") continue;
+    if (earlier.id === task.stage.id) break;
     const text = readIfExists(join(root, earlier.output));
-    const hit = text === null ? undefined : parseRouting(text).get(stage.id);
+    if (text === null) continue;
+    const routes = parseRouting(text);
+    const hit = (task.unit ? routes.get(task.key) : undefined) ?? routes.get(task.stage.id);
     if (hit) found = hit;
   }
   return found;
 }
 
-export function shouldRun(root: string, stage: AidlcStage): Routing {
+export function shouldRun(root: string, task: AidlcTask, state?: AidlcState): Routing {
+  const { stage } = task;
   if (!stage.conditional) return { run: true, reason: "" };
-  if (existsSync(join(root, stage.output))) return { run: false, reason: "output already exists" };
-  return routingFor(root, stage) ?? { run: !stage.skipByDefault, reason: "no routing decision recorded" };
+  if (existsSync(join(root, taskOutput(task)))) return { run: false, reason: "output already exists" };
+  if (stage.requires && state) {
+    const needed = taskOf(stageById(stage.requires)!, task.unit);
+    if (statusOf(state, needed) === "skipped") return { run: false, reason: `${stage.requires} was skipped` };
+  }
+  return routingFor(root, task) ?? { run: !stage.skipByDefault, reason: "no routing decision recorded" };
 }
 
-export function stepsOf(stage: AidlcStage): AidlcStep[] {
+export function stepsOf(task: AidlcTask): AidlcStep[] {
+  const { stage, unit } = task;
+  const label = taskLabel(task);
+  const planFile = stage.plan ? withUnit(stage.plan.output, unit) : undefined;
+  const mainPrompt = withUnit(stage.prompt, unit);
   const main: AidlcStep = {
     part: "main",
-    label: stage.title,
-    output: stage.output,
-    questions: questionsFile(stage),
-    prompt: stage.plan
-      ? `Execute the approved plan at ${stage.plan.output}: do its steps in order and tick each checkbox ([x]) as you finish it.\n${stage.prompt}`
-      : stage.prompt,
+    label,
+    output: taskOutput(task),
+    questions: unit ? `${DOCS_DIR}/${stage.id}-${unit}-questions.md` : questionsFile(stage),
+    prompt: planFile ? `Execute the approved plan at ${planFile}: do its steps in order and tick each checkbox ([x]) as you finish it.\n${mainPrompt}` : mainPrompt,
     gate: stage.gate,
+    planFile,
   };
-  if (!stage.plan) return [main];
+  if (!stage.plan || !planFile) return [main];
   const plan: AidlcStep = {
     part: "plan",
-    label: `${stage.title}: plan`,
-    output: stage.plan.output,
-    questions: stage.plan.output,
-    prompt: `Part 1, planning. Do not generate the final artifacts yet.\n${stage.plan.prompt}\nEmbed the questions in the plan file itself using the question format below, and use a [ ] checkbox for every plan step.`,
+    label: `${label}: plan`,
+    output: planFile,
+    questions: planFile,
+    prompt: `Part 1, planning. Do not generate the final artifacts yet.\n${withUnit(stage.plan.prompt, unit)}\nEmbed the questions in the plan file itself using the question format below, and use a [ ] checkbox for every plan step.`,
     gate: true,
   };
   return [plan, main];
 }
 
-export function buildStagePrompt(stage: AidlcStage, state: AidlcState, extra?: string, step?: AidlcStep, root?: string): string {
-  const current = step ?? stepsOf(stage).at(-1)!;
-  const known = stage.inputs.map((id) => stageById(id)?.output).filter((o): o is string => !!o && (!root || existsSync(join(root, o))));
-  const header = step?.part === "plan" ? `${stage.title} (${stage.phase} phase), part 1: planning` : `${stage.title} (${stage.phase} phase)`;
+export function buildStagePrompt(task: AidlcTask, state: AidlcState, extra?: string, step?: AidlcStep, root?: string): string {
+  const { stage, unit } = task;
+  const current = step ?? stepsOf(task).at(-1)!;
+  const known = stage.inputs
+    .map((id) => stageById(id))
+    .filter((s): s is NonNullable<typeof s> => !!s)
+    .map((s) => withUnit(s.output, s.perUnit ? unit : undefined))
+    .filter((o) => !o.includes("{unit}") && (!root || existsSync(join(root, o))));
+  const header = `${stage.title} (${stage.phase} phase)${unit ? `, unit: ${unit}` : ""}${step?.part === "plan" ? ", part 1: planning" : ""}`;
   const lines = [
     `# AI-DLC stage: ${header}`,
     `Original request: ${state.request}`,
+    unit ? `Units in build order: ${state.units.join(", ")}. You are working on the unit "${unit}" only.` : "",
     known.length ? `Read these earlier artifacts first: ${known.join(", ")}` : "",
     `Output file: ${current.output}`,
     current.part === "plan" ? "" : `Questions file (only if you need answers): ${current.questions}`,
@@ -110,14 +149,14 @@ export function buildStagePrompt(stage: AidlcStage, state: AidlcState, extra?: s
     "",
     QUESTION_FORMAT,
     "",
-    `Rules: write only inside ${DOCS_DIR}/ in this stage; do not start any later stage; do not ask questions in chat. End with a short summary of what you produced.`,
+    `Rules: ${withUnit(stage.rules ?? DEFAULT_RULES, unit)}`,
     extra ? `\n${extra}` : "",
   ];
   return lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-async function runOnce(host: AidlcHost, stage: AidlcStage, state: AidlcState, step: AidlcStep, extra?: string): Promise<boolean> {
-  const res = await host.runStage(buildStagePrompt(stage, state, extra, step, host.root));
+async function runOnce(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep, extra?: string): Promise<boolean> {
+  const res = await host.runStage(buildStagePrompt(task, state, extra, step, host.root));
   return !res.aborted;
 }
 
@@ -126,7 +165,7 @@ function cancelled(host: AidlcHost, label: string): false {
   return false;
 }
 
-async function answerQuestions(host: AidlcHost, stage: AidlcStage, state: AidlcState, step: AidlcStep): Promise<boolean> {
+async function answerQuestions(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep): Promise<boolean> {
   const file = join(host.root, step.questions);
   for (let round = 0; round < MAX_QUESTION_ROUNDS; round++) {
     const text = readIfExists(file);
@@ -136,13 +175,25 @@ async function answerQuestions(host: AidlcHost, stage: AidlcStage, state: AidlcS
     if (reply === null) return cancelled(host, step.label);
     appendAudit(host.root, { heading: `${step.label}: questions answered`, input: reply });
     const note = "The user answered the questions file. Read it, check for contradictions or vague answers (add follow-up questions with empty [Answer]: tags if needed), then finish the step output.";
-    if (!(await runOnce(host, stage, state, step, note))) return false;
+    if (!(await runOnce(host, task, state, step, note))) return false;
   }
   return true;
 }
 
-async function runStep(host: AidlcHost, stage: AidlcStage, state: AidlcState, step: AidlcStep): Promise<"done" | "aborted"> {
-  appendAudit(host.root, { heading: `${step.label}: start`, input: state.request, context: stage.phase });
+async function finishPlan(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep, planFile: string): Promise<"ok" | "aborted"> {
+  for (let nudge = 0; nudge < MAX_PLAN_NUDGES; nudge++) {
+    const open = countUnchecked(readIfExists(join(host.root, planFile)) ?? "");
+    if (open === 0) return "ok";
+    const note = `${planFile} still has ${open} unchecked step(s). Finish them and tick each one ([x]) as you complete it.`;
+    if (!(await runOnce(host, task, state, step, note))) return "aborted";
+  }
+  const left = countUnchecked(readIfExists(join(host.root, planFile)) ?? "");
+  if (left > 0) host.say(`${planFile} still has ${left} unchecked step(s); continuing to review.`);
+  return "ok";
+}
+
+async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep): Promise<"done" | "aborted"> {
+  appendAudit(host.root, { heading: `${step.label}: start`, input: state.request, context: task.stage.phase });
   host.say(`AI-DLC · ${step.label}`);
   let extra: string | undefined;
   const earlier = readIfExists(join(host.root, step.questions));
@@ -151,20 +202,19 @@ async function runStep(host: AidlcHost, stage: AidlcStage, state: AidlcState, st
   }
 
   for (let revision = 0; revision <= MAX_REVISIONS; revision++) {
-    if (!(await runOnce(host, stage, state, step, extra))) return "aborted";
-    if (!(await answerQuestions(host, stage, state, step))) return "aborted";
+    if (!(await runOnce(host, task, state, step, extra))) return "aborted";
+    if (!(await answerQuestions(host, task, state, step))) return "aborted";
 
     if (!existsSync(join(host.root, step.output))) {
-      if (!(await runOnce(host, stage, state, step, `The output file ${step.output} does not exist. Write it now.`))) return "aborted";
+      if (!(await runOnce(host, task, state, step, `The output file ${step.output} does not exist. Write it now.`))) return "aborted";
       if (!existsSync(join(host.root, step.output))) {
         host.say(`${step.label} did not produce ${step.output}. Stopping; run /aidlc resume to retry.`);
         return "aborted";
       }
     }
 
-    if (step.part === "main" && stage.plan) {
-      const settled = await finishPlan(host, stage, state, step, stage.plan.output);
-      if (settled === "aborted") return "aborted";
+    if (step.part === "main" && step.planFile) {
+      if ((await finishPlan(host, task, state, step, step.planFile)) === "aborted") return "aborted";
     }
 
     if (!step.gate) {
@@ -186,29 +236,24 @@ async function runStep(host: AidlcHost, stage: AidlcStage, state: AidlcState, st
   return "aborted";
 }
 
-async function finishPlan(host: AidlcHost, stage: AidlcStage, state: AidlcState, step: AidlcStep, planFile: string): Promise<"ok" | "aborted"> {
-  for (let nudge = 0; nudge < MAX_PLAN_NUDGES; nudge++) {
-    const open = countUnchecked(readIfExists(join(host.root, planFile)) ?? "");
-    if (open === 0) return "ok";
-    const note = `${planFile} still has ${open} unchecked step(s). Finish them and tick each one ([x]) as you complete it.`;
-    if (!(await runOnce(host, stage, state, step, note))) return "aborted";
-  }
-  const left = countUnchecked(readIfExists(join(host.root, planFile)) ?? "");
-  if (left > 0) host.say(`${planFile} still has ${left} unchecked step(s); continuing to review.`);
-  return "ok";
-}
-
-async function runStage(host: AidlcHost, stage: AidlcStage, state: AidlcState): Promise<"done" | "aborted"> {
-  for (const step of stepsOf(stage)) {
-    if (step.part === "plan" && state.stages[stage.id] === "planned") continue;
-    const outcome = await runStep(host, stage, state, step);
-    if (outcome === "aborted") return "aborted";
+async function runTask(host: AidlcHost, task: AidlcTask, state: AidlcState): Promise<"done" | "aborted"> {
+  for (const step of stepsOf(task)) {
+    if (step.part === "plan" && statusOf(state, task) === "planned") continue;
+    if ((await runStep(host, task, state, step)) === "aborted") return "aborted";
     if (step.part === "plan") {
-      state.stages[stage.id] = "planned";
+      state.stages[task.key] = "planned";
       saveState(host.root, state);
     }
   }
   return "done";
+}
+
+function enterConstruction(host: AidlcHost, state: AidlcState): void {
+  const found = parseUnits(readIfExists(join(host.root, UNITS_FILE)) ?? "");
+  setUnits(state, found.length > 0 ? found : ["main"]);
+  saveState(host.root, state);
+  appendAudit(host.root, { heading: "Construction started", context: `units in build order: ${state.units.join(", ")}` });
+  host.say(`AI-DLC · Construction, units in build order: ${state.units.join(", ")}`);
 }
 
 export async function runAidlc(host: AidlcHost, request?: string): Promise<AidlcResult> {
@@ -225,23 +270,26 @@ export async function runAidlc(host: AidlcHost, request?: string): Promise<Aidlc
     host.say(`Resuming AI-DLC run: ${state.request}`);
   }
 
-  for (const stage of STAGES) {
-    const status = state.stages[stage.id];
-    if (status === "done" || status === "skipped") continue;
-    const decision = shouldRun(host.root, stage);
-    if (!decision.run) {
-      state.stages[stage.id] = "skipped";
-      saveState(host.root, state);
-      appendAudit(host.root, { heading: `${stage.title}: skipped`, context: decision.reason });
-      host.say(`AI-DLC · ${stage.title} skipped${decision.reason ? ` — ${decision.reason}` : ""}`);
+  for (;;) {
+    const task = nextTask(state);
+    if (!task) {
+      if (state.units.length > 0) break;
+      enterConstruction(host, state);
       continue;
     }
-    const outcome = await runStage(host, stage, state);
-    if (outcome === "aborted") return { completed: false, stoppedAt: stage.id };
-    state.stages[stage.id] = "done";
+    const decision = shouldRun(host.root, task, state);
+    if (!decision.run) {
+      state.stages[task.key] = "skipped";
+      saveState(host.root, state);
+      appendAudit(host.root, { heading: `${taskLabel(task)}: skipped`, context: decision.reason });
+      host.say(`AI-DLC · ${taskLabel(task)} skipped${decision.reason ? ` — ${decision.reason}` : ""}`);
+      continue;
+    }
+    if ((await runTask(host, task, state)) === "aborted") return { completed: false, stoppedAt: task.key };
+    state.stages[task.key] = "done";
     saveState(host.root, state);
   }
-  appendAudit(host.root, { heading: "Inception complete", context: "Construction stages are not implemented yet" });
-  host.say(`AI-DLC inception complete. Artifacts are in ${DOCS_DIR}/. Construction stages arrive in a later phase.`);
+  appendAudit(host.root, { heading: "AI-DLC complete", context: "Operations is a placeholder in AI-DLC 1.x" });
+  host.say(`AI-DLC complete. Documents are in ${DOCS_DIR}/ and build and test results in ${DOCS_DIR}/construction/build-and-test/. Operations (deployment, monitoring) is a placeholder in AI-DLC 1.x.`);
   return { completed: true };
 }
