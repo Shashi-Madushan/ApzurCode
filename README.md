@@ -58,7 +58,7 @@ apzur router [status|probe [provider/model]|reset]
 
 ## 2. Architecture & How It Works
 
-Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent-loop.ts`) via a typed `EventBus` (`src/core/events.ts`).
+Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent.ts`) via a typed `EventBus` (`src/core/events.ts`).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -276,8 +276,8 @@ cli-agent/
 ├── bin/apzur.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
-│   ├── core/                   # agent-loop.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
-│   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, rate-limiter.ts, router.ts
+│   ├── core/                   # agent.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
+│   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, ledger.ts, planner.ts, router.ts
 │   ├── tools/                  # read-file, write-file, edit-file, glob, grep, bash, memory-write, permissions, checkpoints, registry
 │   ├── session/                # store.ts (JSONL DAG + delete), tree.ts, project-memory.ts
 │   ├── context/                # token-counter.ts, pruner.ts, compaction-prompt.ts, compactor.ts
