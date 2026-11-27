@@ -1,4 +1,5 @@
-import type { ModelRouter } from "../providers/router.ts";
+import { rescueToolCalls } from "../providers/normalize/tool-rescue.ts";
+import type { ModelRouter, RouteOptions } from "../providers/router.ts";
 import type { ChatRequest } from "../providers/types.ts";
 import type { EventBus } from "./events.ts";
 import type { ProviderModelRef, TokenUsage, ToolCall } from "./types.ts";
@@ -16,7 +17,8 @@ export async function streamModelResponse(
   events: EventBus,
   ref: ProviderModelRef,
   request: Omit<ChatRequest, "model">,
-  signal: AbortSignal
+  signal: AbortSignal,
+  route: RouteOptions = {}
 ): Promise<StreamedResponse> {
   let assistantText = "";
   let thinkingText = "";
@@ -24,8 +26,15 @@ export async function streamModelResponse(
   let finishReason: string | undefined;
   const toolCallMap = new Map<number, { id: string; name: string; arguments: string }>();
 
-  for await (const { event } of router.streamWithFailover(ref, request, signal, true)) {
-    if (event.type === "thinking_delta") {
+  for await (const { event } of router.streamWithFailover(ref, request, signal, true, route)) {
+    if (event.type === "route_reset") {
+      assistantText = "";
+      thinkingText = "";
+      usage = undefined;
+      finishReason = undefined;
+      toolCallMap.clear();
+      events.emit({ type: "stream_reset" });
+    } else if (event.type === "thinking_delta") {
       thinkingText += event.text;
       events.emit({ type: "thinking_delta", text: event.text });
     } else if (event.type === "text_delta") {
@@ -48,10 +57,21 @@ export async function streamModelResponse(
     }
   }
 
-  const toolCalls: ToolCall[] = Array.from(toolCallMap.entries())
+  let toolCalls: ToolCall[] = Array.from(toolCallMap.entries())
     .sort(([a], [b]) => a - b)
     .map(([, tc]) => tc)
     .filter((tc) => Boolean(tc.name));
+
+  if (toolCalls.length === 0 && request.tools?.length && assistantText) {
+    const rescued = rescueToolCalls(assistantText, request.tools.map((t) => t.name));
+    if (rescued) {
+      toolCalls = rescued.calls;
+      assistantText = rescued.text;
+      finishReason = "tool_calls";
+      events.emit({ type: "stream_reset" });
+      if (assistantText) events.emit({ type: "text_delta", text: assistantText });
+    }
+  }
 
   return { assistantText, thinkingText, toolCalls, usage, finishReason };
 }

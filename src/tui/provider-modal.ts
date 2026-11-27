@@ -208,7 +208,9 @@ export function renderProviderManagerModal(
             : "needs key";
       const tier = p.local ? "local" : p.freeTier ? "free" : "custom";
       const count = registry.getCachedModelCount(p.id);
-      const meta = `[${tier} · ${keyBadge} · ${count} models${!enabled ? " · disabled" : ""}]`;
+      const keyCount = registry.getKeyCount(p);
+      const keysNote = p.apiKeyRequired && keyCount > 1 ? ` ×${keyCount}` : "";
+      const meta = `[${tier} · ${keyBadge}${keysNote} · ${count} models${!enabled ? " · disabled" : ""}${p.tosNote ? " · ⚠ terms" : ""}]`;
       const row = `${sel ? "▸ " : "  "}${dot} ${p.id.padEnd(13)} ${p.name}  ${STYLE.dim}${meta}${STYLE.reset}`;
       return sel ? `${STYLE.bgSelect}${STYLE.bold}${row}${STYLE.reset}` : row;
     });

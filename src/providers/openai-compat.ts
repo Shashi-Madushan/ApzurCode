@@ -1,5 +1,8 @@
-import { resolveApiKey } from "../config/credentials.ts";
+import { resolveApiKeys } from "../config/credentials.ts";
+import { estimateTextTokens } from "../context/token-counter.ts";
 import type { ChatMessage } from "../core/types.ts";
+import { sanitizeSchema } from "./normalize/schema.ts";
+import { toPromptMessages } from "./normalize/prompt-tools.ts";
 import { inferModelSpec } from "./presets.ts";
 import { parseOpenAISSEStream } from "./sse-parser.ts";
 import {
@@ -23,14 +26,14 @@ interface OpenAIMessage {
   name?: string;
 }
 
-function normalizeMessages(messages: ChatMessage[], strictAlternation = false): OpenAIMessage[] {
+function normalizeMessages(messages: ChatMessage[], strictAlternation = false, emptyContent = false): OpenAIMessage[] {
   const out: OpenAIMessage[] = [];
 
   for (const msg of messages) {
     if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
       out.push({
         role: "assistant",
-        content: msg.content || null,
+        content: msg.content || (emptyContent ? "" : null),
         tool_calls: msg.toolCalls.map((tc) => ({
           id: tc.id,
           type: "function",
@@ -66,7 +69,7 @@ function normalizeMessages(messages: ChatMessage[], strictAlternation = false): 
   return out;
 }
 
-function parseRetryAfterMs(headers: Headers): number | undefined {
+export function parseRetryAfterMs(headers: Headers): number | undefined {
   const retryAfter = headers.get("retry-after");
   if (retryAfter) {
     const secs = Number(retryAfter);
@@ -94,6 +97,11 @@ function joinUrl(base: string, path: string): string {
   return `${cleanBase}${cleanPath}`;
 }
 
+interface JsonCompletion {
+  choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string | null }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
 export class OpenAICompatibleProvider implements LLMProvider {
   readonly config: ProviderConfig;
 
@@ -101,12 +109,33 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.config = config;
   }
 
-  private buildHeaders(): Record<string, string> {
+  private credentials(keyIndex: number): { apiKey?: string; accountId?: string } {
+    const keys = resolveApiKeys(this.config.id, this.config.apiKeyEnv);
+    let apiKey = keys[keyIndex] ?? (keyIndex === 0 ? keys[0] : undefined);
+    if (!apiKey && this.config.anonymousKey) apiKey = this.config.anonymousKey;
+    if (apiKey && this.config.keyFormat === "account_token") {
+      const sep = apiKey.indexOf(":");
+      if (sep === -1) {
+        throw new ProviderHttpError(
+          `Key for "${this.config.id}" must look like account_id:api_token.`,
+          401,
+          "bad_key_format"
+        );
+      }
+      return { accountId: apiKey.slice(0, sep), apiKey: apiKey.slice(sep + 1) };
+    }
+    return { apiKey };
+  }
+
+  private baseUrl(accountId?: string): string {
+    return accountId ? this.config.baseUrl.replace("{account_id}", accountId) : this.config.baseUrl;
+  }
+
+  private buildHeaders(apiKey: string | undefined): Record<string, string> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...(this.config.extraHeaders ?? {}),
     };
-    const apiKey = resolveApiKey(this.config.id, this.config.apiKeyEnv);
     if (apiKey) {
       headers["Authorization"] = `Bearer ${apiKey}`;
     } else if (this.config.apiKeyRequired) {
@@ -120,31 +149,38 @@ export class OpenAICompatibleProvider implements LLMProvider {
   }
 
   async *streamChat(request: ChatRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
-    const url = joinUrl(this.config.baseUrl, "/chat/completions");
+    const creds = this.credentials(request.keyIndex ?? 0);
+    const url = joinUrl(this.baseUrl(creds.accountId), "/chat/completions");
+    const quirks = this.config.quirks;
     const maxTokensField = this.config.quirks?.maxTokensField ?? "max_tokens";
 
+    const promptMode = request.toolMode === "prompt" && Boolean(request.tools?.length);
+    const sourceMessages = promptMode ? toPromptMessages(request.messages, request.tools!) : request.messages;
     const body: Record<string, unknown> = {
       model: request.model,
-      messages: normalizeMessages(request.messages, this.config.quirks?.strictAlternation),
-      stream: true,
+      messages: normalizeMessages(sourceMessages, quirks?.strictAlternation || promptMode, quirks?.nullContentAsEmpty),
+      stream: !quirks?.noStream,
     };
+    if (request.cacheKey && this.config.id === "openai") body.prompt_cache_key = request.cacheKey;
 
     if (request.temperature !== undefined) {
       body.temperature = request.temperature;
     }
-    if (request.maxTokens !== undefined) {
-      body[maxTokensField] = request.maxTokens;
+    if (request.maxTokens !== undefined || quirks?.minMaxTokens || quirks?.defaultMaxTokens) {
+      const wanted = request.maxTokens ?? quirks?.defaultMaxTokens ?? 1024;
+      body[maxTokensField] = Math.max(wanted, quirks?.minMaxTokens ?? 0);
     }
-    if (this.config.quirks?.includeStreamUsage) {
+    if (quirks?.includeStreamUsage && !quirks.noStream) {
       body.stream_options = { include_usage: true };
     }
-    if (request.tools && request.tools.length > 0) {
+    if (request.tools && request.tools.length > 0 && !promptMode) {
+      const dialect = request.schemaDialect ?? this.config.schemaDialect ?? "openai";
       body.tools = request.tools.map((t) => ({
         type: "function",
         function: {
           name: t.name,
           description: t.description,
-          parameters: t.parameters,
+          parameters: sanitizeSchema(t.parameters, dialect),
         },
       }));
       body.tool_choice = "auto";
@@ -152,10 +188,11 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
     const res = await fetch(url, {
       method: "POST",
-      headers: this.buildHeaders(),
+      headers: this.buildHeaders(creds.apiKey),
       body: JSON.stringify(body),
       signal,
     });
+    request.onHeaders?.(res.headers);
 
     if (!res.ok) {
       const errorText = await res.text().catch(() => "");
@@ -179,14 +216,31 @@ export class OpenAICompatibleProvider implements LLMProvider {
       throw new ProviderHttpError(`[${this.config.id}] Empty response body`, 502, "empty_body");
     }
 
+    if (quirks?.noStream) {
+      yield* this.eventsFromJson((await res.json()) as JsonCompletion, request);
+      return;
+    }
+
     yield* parseOpenAISSEStream(res.body);
   }
 
+  private *eventsFromJson(json: JsonCompletion, request: ChatRequest): Generator<StreamEvent> {
+    const choice = json.choices?.[0];
+    const msg = choice?.message;
+    if (msg?.reasoning_content) yield { type: "thinking_delta", text: msg.reasoning_content };
+    if (msg?.content) yield { type: "text_delta", text: msg.content };
+    const prompt = json.usage?.prompt_tokens ?? request.messages.reduce((n, m) => n + estimateTextTokens(m.content), 0);
+    const completion = json.usage?.completion_tokens ?? estimateTextTokens(msg?.content ?? "");
+    yield { type: "usage", usage: { promptTokens: prompt, completionTokens: completion } };
+    const finish = choice?.finish_reason;
+    yield { type: "done", finishReason: finish === "length" ? "length" : "stop" };
+  }
+
   async listModels(signal?: AbortSignal): Promise<ModelSpec[]> {
-    const url = joinUrl(this.config.baseUrl, "/models");
+    const url = joinUrl(this.baseUrl(this.credentials(0).accountId), "/models");
     const headers: Record<string, string> = { ...(this.config.extraHeaders ?? {}) };
-    const apiKey = resolveApiKey(this.config.id, this.config.apiKeyEnv);
-    if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+    const creds = this.credentials(0);
+    if (creds.apiKey) headers["Authorization"] = `Bearer ${creds.apiKey}`;
 
     const res = await fetch(url, { method: "GET", headers, signal });
     if (!res.ok) {

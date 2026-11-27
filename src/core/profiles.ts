@@ -12,6 +12,7 @@ export interface AgentProfile {
   tools: ToolScope;
   maxSteps?: number;
   model?: ProviderModelRef;
+  preferFast?: boolean;
   projectContext: boolean;
 }
 
@@ -54,6 +55,7 @@ export const EXPLORE_PROFILE: AgentProfile = {
   description: "Read-only codebase research",
   systemPrompt: EXPLORE_PROMPT,
   tools: "readonly",
+  preferFast: true,
   projectContext: true,
 };
 
@@ -80,6 +82,7 @@ export function parseProfileFile(text: string, fallbackName: string): AgentProfi
   const toolsRaw = meta.tools?.toLowerCase();
   const tools: ToolScope =
     !toolsRaw || toolsRaw === "all" ? "all" : toolsRaw === "readonly" ? "readonly" : meta.tools!.split(/[,\s]+/).filter(Boolean);
+  const autoMatch = (meta.model ?? "").trim().match(/^auto(?::(\S+))?$/);
   const [providerId, ...modelParts] = (meta.model ?? "").split("/");
   const maxSteps = Number(meta.maxsteps);
 
@@ -89,7 +92,11 @@ export function parseProfileFile(text: string, fallbackName: string): AgentProfi
     systemPrompt: body,
     tools,
     maxSteps: Number.isFinite(maxSteps) && maxSteps > 0 ? maxSteps : undefined,
-    model: providerId && modelParts.length > 0 ? { providerId, modelId: modelParts.join("/") } : undefined,
+    model: autoMatch
+      ? { providerId: "auto", modelId: autoMatch[1] ?? "auto" }
+      : providerId && modelParts.length > 0
+        ? { providerId, modelId: modelParts.join("/") }
+        : undefined,
     projectContext: meta.projectcontext !== "false",
   };
 }

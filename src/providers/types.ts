@@ -4,18 +4,27 @@ export interface ProviderQuirks {
   maxTokensField?: "max_tokens" | "max_completion_tokens";
   strictAlternation?: boolean;
   includeStreamUsage?: boolean;
+  nullContentAsEmpty?: boolean;
+  noStream?: boolean;
+  minMaxTokens?: number;
+  defaultMaxTokens?: number;
 }
 
 export interface RateLimitConfig {
   rpm?: number;
   tpm?: number;
   rpd?: number;
+  tpd?: number;
 }
+
+export type ModelTier = "frontier" | "large" | "medium" | "small";
+export type ToolMode = "native" | "prompt";
+export type SchemaDialect = "openai" | "gemini" | "minimal";
 
 export interface ProviderConfig {
   id: string;
   name: string;
-  type: "openai-compatible";
+  type: "openai-compatible" | "puter";
   baseUrl: string;
   apiKeyEnv?: string;
   apiKeyRequired?: boolean;
@@ -24,7 +33,16 @@ export interface ProviderConfig {
   enabled?: boolean;
   extraHeaders?: Record<string, string>;
   rateLimits?: RateLimitConfig;
+  rateLimitsCustom?: boolean;
   quirks?: ProviderQuirks;
+  signupUrl?: string;
+  tosNote?: string;
+  maxConcurrentPerKey?: number;
+  schemaDialect?: SchemaDialect;
+  anonymousKey?: string;
+  keyFormat?: "account_token";
+  timeoutMs?: number;
+  community?: boolean;
 }
 
 export interface ModelSpec {
@@ -39,6 +57,11 @@ export interface ModelSpec {
   isFreeTier: boolean;
   isLocal?: boolean;
   isFavorite?: boolean;
+  family?: string;
+  tier?: ModelTier;
+  fast?: boolean;
+  limits?: RateLimitConfig;
+  tools?: "native" | "prompt" | "none";
 }
 
 export interface ToolSchema {
@@ -53,6 +76,11 @@ export interface ChatRequest {
   tools?: ToolSchema[];
   temperature?: number;
   maxTokens?: number;
+  toolMode?: ToolMode;
+  schemaDialect?: SchemaDialect;
+  keyIndex?: number;
+  cacheKey?: string;
+  onHeaders?: (headers: Headers) => void;
 }
 
 export type StreamEvent =
@@ -60,6 +88,7 @@ export type StreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_call_delta"; index: number; id?: string; name?: string; argumentsDelta: string }
   | { type: "usage"; usage: TokenUsage }
+  | { type: "route_reset" }
   | { type: "done"; finishReason: "stop" | "tool_calls" | "length" | "content_filter" | "error" };
 
 export interface ProvidersFile {
@@ -67,6 +96,8 @@ export interface ProvidersFile {
   defaultCompaction?: ProviderModelRef;
   fallbackChain: ProviderModelRef[];
   favorites: string[]; // "providerId/modelId"
+  pools?: Record<string, ProviderModelRef[]>;
+  knownBuiltins?: string[];
   providers: ProviderConfig[];
   cachedModels?: Record<string, ModelSpec[]>;
 }

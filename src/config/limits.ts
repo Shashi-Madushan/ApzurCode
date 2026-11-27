@@ -97,6 +97,14 @@ export interface LimitsConfig {
     defaultCooldownMs: number;
     /** Timeout (ms) for GET /v1/models discovery requests */
     modelDiscoveryTimeoutMs: number;
+    /** Wall-clock budget (ms) after which no further failover hops are started (one hop is always allowed) */
+    failoverBudgetMs: number;
+    /** Abort an attempt that produced no first byte within this time */
+    firstByteTimeoutMs: number;
+    /** Daily headroom fraction below which a cache break may rebalance off the pinned route */
+    rebalanceHeadroom: number;
+    /** Max route attempts per request */
+    maxRouteAttempts: number;
   };
   tui: {
     /** Cache TTL (ms) for PWD file/folder index used by @mentions */
@@ -170,6 +178,10 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     localRateLimitInlineWaitMs: 3000,
     defaultCooldownMs: 15_000,
     modelDiscoveryTimeoutMs: 8000,
+    failoverBudgetMs: 45_000,
+    firstByteTimeoutMs: 60_000,
+    rebalanceHeadroom: 0.1,
+    maxRouteAttempts: 12,
   },
   tui: {
     pathIndexTtlMs: 4000,

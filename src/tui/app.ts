@@ -211,7 +211,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       items: models.map((m) => {
         const star = m.isFavorite ? "★ " : "  ";
         const cfg = registry.getProviderConfig(m.providerId);
-        const ready = cfg && registry.isConfigured(cfg) ? "ready" : "needs key";
+        const anyReady = registry.getProviders().some((p) => p.enabled !== false && !p.local && registry.isConfigured(p));
+        const ready = m.providerId === "auto" ? (anyReady ? "ready" : "needs key") : cfg && registry.isConfigured(cfg) ? "ready" : "needs key";
         const badges = [
           formatTokenCount(m.contextWindow),
           m.supportsTools ? "tools" : "no-tools",
@@ -359,6 +360,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     openTreePicker,
     openSessionsManager,
     openProvidersManager: (submode) => openProvidersManager(submode),
+    router,
     forkSession: () => {
       store = store.forkToNewSession(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
@@ -386,7 +388,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     // 1. 3-column minimal top header (Logo | Name & Workspace | Model, Mode & Context)
     const stats = agent.getContextStats();
     const ref = agent.getActiveModelRef();
-    const spec = registry.getModelSpec(ref.providerId, ref.modelId);
+    const spec = agent.getModelSpec();
     const mode = permissions.getMode();
     const cwdShort = shortenPath(agent.getCwd());
     const readyProvidersCount = registry.getProviders().filter((p) => p.enabled !== false && registry.isConfigured(p)).length;
@@ -396,7 +398,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       rows,
       brand: BRAND,
       modelRef: ref,
-      modelDisplayName: spec.displayName,
+      modelDisplayName: ref.providerId === "auto" ? `auto → ${spec.displayName}` : spec.displayName,
       compactionRef: registry.getCompactionRef(),
       isFree: spec.isFreeTier,
       isLocal: Boolean(spec.isLocal),
@@ -531,6 +533,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       process.stdin.removeListener("data", onStdin);
       process.stdout.removeListener("resize", onResize);
       for (const c of mcpClients) c.stop();
+      router.getLedger().flush();
       screen.exit();
       console.log(`Session saved: ${store.sessionId}`);
       resolveExit();

@@ -36,12 +36,16 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
 
   const events = new EventBus();
   let hadError = false;
+  let cachedTokens = 0;
   let totalTokens = 0;
   const toolLog: Array<{ name: string; ok: boolean; durationMs: number }> = [];
 
   events.subscribe((ev) => {
     if (ev.type === "error") hadError = true;
-    if (ev.type === "usage") totalTokens += ev.usage.promptTokens + ev.usage.completionTokens;
+    if (ev.type === "usage") {
+      totalTokens += ev.usage.promptTokens + ev.usage.completionTokens;
+      cachedTokens += ev.usage.cachedTokens ?? 0;
+    }
     if (ev.type === "tool_call_end") toolLog.push({ name: ev.toolCall.name, ok: ev.ok, durationMs: ev.durationMs });
     if (params.outputFormat === "stream-json") {
       process.stdout.write(JSON.stringify(ev) + "\n");
@@ -87,12 +91,13 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
     result = { finalText: "", steps: 0, aborted: false };
   } finally {
     for (const c of mcp.clients) c.stop();
+    router.getLedger().flush();
   }
 
   if (params.outputFormat === "json") {
     process.stdout.write(
       JSON.stringify(
-        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, tools: toolLog, error: hadError },
+        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, cachedTokens, tools: toolLog, routes: router.getTrace(), error: hadError },
         null,
         2
       ) + "\n"

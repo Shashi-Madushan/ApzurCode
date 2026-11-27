@@ -131,6 +131,18 @@ export function applyChatEvent(
     case "failover":
       blocks.push({ kind: "system", text: `⇄ Failover: ${ev.from} → ${ev.to} (${ev.reason})` });
       return {};
+    case "route":
+      if (ev.switched) blocks.push({ kind: "system", text: `⇄ Route: now serving from ${ev.target}${ev.reason ? ` (${ev.reason})` : ""}` });
+      return {};
+    case "stream_reset": {
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === "assistant") {
+        last.text = "";
+        last.thinking = "";
+        last.running = true;
+      }
+      return {};
+    }
     case "warning":
       blocks.push({ kind: "system", text: `⚠ ${ev.message}` });
       return {};

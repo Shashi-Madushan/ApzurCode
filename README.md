@@ -32,6 +32,7 @@ You can also add custom OpenAI-compatible endpoints interactively inside the TUI
 forge [options]
 forge -p "<prompt>" [--output-format text|json|stream-json]
 forge providers [list|refresh]
+forge router [status|probe [provider/model]|reset]
 ```
 
 | Flag | Description |
@@ -113,6 +114,7 @@ Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`s
 | Command | Purpose |
 | :--- | :--- |
 | `/model` | Open fuzzy model picker (`Enter` primary, `c` compaction model, `f` favorite, `r` refresh `/v1/models`) |
+| `/router [status\|pools\|probe\|reset]` | Show routes, quota headroom, cache hit rate; probe tool support |
 | `/provider [list\|add\|test\|remove]` | Manage OpenAI-compatible & free-tier providers (inline form for `add`) |
 | `/mode [plan\|manual\|accept-edits\|auto]` | Set or cycle permission mode |
 | `/sessions` or `/resume` | Open **Session History Manager** (fuzzy filter, `Space` multi-select, `a` select all, `d`/`Del` delete with confirmation, `Enter` resume & replay) |
@@ -167,8 +169,13 @@ Forge connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ship
 | `lmstudio` | `localhost:1234/v1` | None | Local unlimited inference |
 | `vllm` | `localhost:8000/v1` | Optional | Self-hosted / LAN inference |
 
-- **Credentials:** Resolved from environment variables first, or saved locally in `~/.forge/credentials.json` with `0600` permissions. Removing a provider via `/provider remove <id>` also deletes its stored credential.
-- **Rate-Limit & `429` Failover:** `RateLimiter` tracks sliding 60-second RPM/TPM windows and provider cooldowns. On `429`/`503`, `ModelRouter` honors `Retry-After` headers for short waits or immediately fails over down `fallbackChain` in `~/.forge/providers.json`.
+The full list is in `src/providers/catalog.ts`: 50 providers. Enabled by default (each needs a key): Gemini, Groq, Cerebras, OpenRouter, Mistral, NVIDIA NIM, GitHub Models, SambaNova, Ollama Cloud, Z.ai, Hugging Face and Cloudflare Workers AI (key as `account_id:api_token`). Disabled until you turn them on: Cohere, Zhipu (bigmodel.cn), ModelScope, Pollinations, AI Horde (anonymous, no streaming, prompts visible to volunteer workers), Puter (native protocol), a self-hosted FreeLLMAPI gateway, and 28 community relays imported from FreeLLMAPI's registry. Relays and the other disabled providers carry no models in `auto`: enable one, run `/provider test <id>` to discover models, then add the ones you trust with `/router pool <name> provider/model ...` or the model picker's favorite key. Adding a provider is a data entry: base URL, key env var, quirks, and models with tier, family and limits.
+
+- **Credentials:** Resolved from environment variables first, or saved in `~/.forge/credentials.json` (`0600`). Several keys per provider are supported: `GROQ_API_KEY=key1,key2`. Use your own keys and respect each provider's terms; catalog entries with restrictions carry a `tosNote`.
+- **Auto routing:** the default model is `auto`. Forge picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
+- **Limits:** a persistent ledger (`~/.forge/router-state.json`) tracks requests and tokens per model and key for the minute and the UTC day, learns real limits from provider headers and error bodies, and uses cooldowns that grow with repeated failures. Routes whose limits cannot fit the prompt are skipped without a request.
+- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `forge router probe` (or `/router probe`) tests each model.
+- **Visibility:** `/router` and `forge router status` show every route with state, remaining quota, cache hit rate and which route is serving. `forge router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
 
 ---
 

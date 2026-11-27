@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  addCredential,
   deleteCredential,
   getCredentialSource,
   hasApiKey,
+  resolveApiKeys,
   saveCredential,
   type CredentialSource,
 } from "../config/credentials.ts";
@@ -11,6 +13,8 @@ import { DEFAULT_LIMITS } from "../config/limits.ts";
 import { ensureDir, getProvidersConfigPath } from "../config/paths.ts";
 import type { ProviderModelRef } from "../core/types.ts";
 import { OpenAICompatibleProvider } from "./openai-compat.ts";
+import { AUTO_PROVIDER } from "./planner.ts";
+import { PuterProvider } from "./puter.ts";
 import { BUILTIN_MODEL_CATALOG, BUILTIN_PROVIDER_PRESETS, inferModelSpec } from "./presets.ts";
 import type { LLMProvider, ModelSpec, ProviderConfig, ProvidersFile } from "./types.ts";
 
@@ -23,18 +27,34 @@ export interface ProviderTestResult {
 
 function createDefaultProvidersFile(): ProvidersFile {
   return {
-    defaultPrimary: { providerId: "gemini", modelId: "gemini-2.5-flash" },
-    defaultCompaction: { providerId: "groq", modelId: "qwen/qwen3.8-27b" },
-    fallbackChain: [
-      { providerId: "gemini", modelId: "gemini-2.5-flash" },
-      { providerId: "groq", modelId: "openai/gpt-oss-120b" },
-      { providerId: "openrouter", modelId: "openrouter/free" },
-      { providerId: "ollama", modelId: "qwen2.5-coder:14b" },
-    ],
-    favorites: ["gemini/gemini-2.5-flash", "groq/openai/gpt-oss-120b"],
-    providers: BUILTIN_PROVIDER_PRESETS,
+    defaultPrimary: { providerId: "auto", modelId: "auto" },
+    defaultCompaction: { providerId: "auto", modelId: "long" },
+    fallbackChain: [],
+    favorites: [],
+    providers: BUILTIN_PROVIDER_PRESETS.map((p) => ({ ...p })),
+    pools: {},
+    knownBuiltins: BUILTIN_PROVIDER_PRESETS.map((p) => p.id),
     cachedModels: {},
   };
+}
+
+function mergeCatalog(saved: ProviderConfig[], known: Set<string>): ProviderConfig[] {
+  const out = saved.map((cfg) => {
+    const preset = BUILTIN_PROVIDER_PRESETS.find((p) => p.id === cfg.id);
+    if (!preset) return cfg;
+    return {
+      ...cfg,
+      signupUrl: cfg.signupUrl ?? preset.signupUrl,
+      tosNote: cfg.tosNote ?? preset.tosNote,
+      maxConcurrentPerKey: cfg.maxConcurrentPerKey ?? preset.maxConcurrentPerKey,
+      schemaDialect: cfg.schemaDialect ?? preset.schemaDialect,
+      rateLimits: cfg.rateLimitsCustom ? cfg.rateLimits : preset.rateLimits,
+    };
+  });
+  for (const preset of BUILTIN_PROVIDER_PRESETS) {
+    if (!known.has(preset.id) && !out.some((p) => p.id === preset.id)) out.push({ ...preset });
+  }
+  return out;
 }
 
 export class ProviderRegistry {
@@ -52,12 +72,15 @@ export class ProviderRegistry {
     try {
       const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<ProvidersFile>;
       const defaults = createDefaultProvidersFile();
+      const saved = parsed.providers && parsed.providers.length > 0 ? parsed.providers : undefined;
       return {
         defaultPrimary: parsed.defaultPrimary ?? defaults.defaultPrimary,
         defaultCompaction: parsed.defaultCompaction ?? defaults.defaultCompaction,
         fallbackChain: parsed.fallbackChain ?? defaults.fallbackChain,
         favorites: parsed.favorites ?? defaults.favorites,
-        providers: parsed.providers && parsed.providers.length > 0 ? parsed.providers : defaults.providers,
+        providers: saved ? mergeCatalog(saved, new Set(parsed.knownBuiltins ?? [])) : defaults.providers,
+        pools: parsed.pools ?? {},
+        knownBuiltins: defaults.knownBuiltins,
         cachedModels: parsed.cachedModels ?? {},
       };
     } catch {
@@ -88,13 +111,15 @@ export class ProviderRegistry {
     if (!cfg) {
       throw new Error(`Unknown provider "${providerId}". Run /providers to manage configured providers.`);
     }
-    return new OpenAICompatibleProvider(cfg);
+    return cfg.type === "puter" ? new PuterProvider(cfg) : new OpenAICompatibleProvider(cfg);
   }
 
   addOrUpdateProvider(config: ProviderConfig, apiKey?: string): void {
     const idx = this.data.providers.findIndex((p) => p.id === config.id);
     if (idx >= 0) {
-      this.data.providers[idx] = config;
+      const prev = this.data.providers[idx]!;
+      const edited = JSON.stringify(prev.rateLimits ?? {}) !== JSON.stringify(config.rateLimits ?? {});
+      this.data.providers[idx] = edited ? { ...config, rateLimitsCustom: true } : config;
     } else {
       this.data.providers.push(config);
     }
@@ -106,6 +131,39 @@ export class ProviderRegistry {
 
   setProviderApiKey(providerId: string, apiKey: string): void {
     saveCredential(providerId, apiKey);
+  }
+
+  addProviderApiKey(providerId: string, apiKey: string): void {
+    addCredential(providerId, apiKey);
+  }
+
+  getKeyCount(provider: ProviderConfig): number {
+    const keys = resolveApiKeys(provider.id, provider.apiKeyEnv).length;
+    return provider.apiKeyRequired ? keys : Math.max(1, keys);
+  }
+
+  hasDiscoveredModels(providerId: string): boolean {
+    return (this.data.cachedModels?.[providerId]?.length ?? 0) > 0;
+  }
+
+  getFavorites(): string[] {
+    return this.data.favorites;
+  }
+
+  getPools(): Record<string, ProviderModelRef[]> {
+    return this.data.pools ?? {};
+  }
+
+  setPool(name: string, refs: ProviderModelRef[]): void {
+    this.data.pools = { ...(this.data.pools ?? {}), [name]: refs };
+    this.save();
+  }
+
+  removePool(name: string): boolean {
+    if (!this.data.pools?.[name]) return false;
+    delete this.data.pools[name];
+    this.save();
+    return true;
   }
 
   clearProviderCredential(providerId: string): void {
@@ -133,6 +191,9 @@ export class ProviderRegistry {
         delete this.data.cachedModels[providerId];
       }
       this.data.fallbackChain = this.data.fallbackChain.filter((r) => r.providerId !== providerId);
+      for (const [name, refs] of Object.entries(this.data.pools ?? {})) {
+        this.data.pools![name] = refs.filter((r) => r.providerId !== providerId);
+      }
       this.save();
       return true;
     }
@@ -218,6 +279,21 @@ export class ProviderRegistry {
   }
 
   getModelSpec(providerId: string, modelId: string): ModelSpec {
+    if (providerId === AUTO_PROVIDER) {
+      return {
+        id: modelId,
+        providerId,
+        displayName: `auto:${modelId}`,
+        contextWindow: 128_000,
+        maxOutputTokens: 16_384,
+        supportsTools: true,
+        supportsReasoning: false,
+        supportsVision: false,
+        isFreeTier: true,
+        tier: "large",
+        tools: "native",
+      };
+    }
     const cached = this.data.cachedModels?.[providerId]?.find((m) => m.id === modelId);
     if (cached) {
       return { ...cached, isFavorite: this.data.favorites.includes(`${providerId}/${modelId}`) };
@@ -254,13 +330,18 @@ export class ProviderRegistry {
       }
     }
 
-    return models.sort((a, b) => {
+    const virtual: ModelSpec[] = ["auto", "fast", "long", ...Object.keys(this.data.pools ?? {})]
+      .filter((n, i, arr) => arr.indexOf(n) === i)
+      .map((n) => ({ ...this.getModelSpec(AUTO_PROVIDER, n), displayName: n === "auto" ? "auto (best available, sticky)" : `auto:${n}` }));
+
+    models.sort((a, b) => {
       if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
       const aConf = this.isConfigured(this.getProviderConfig(a.providerId)!);
       const bConf = this.isConfigured(this.getProviderConfig(b.providerId)!);
       if (aConf !== bConf) return aConf ? -1 : 1;
       return `${a.providerId}/${a.id}`.localeCompare(`${b.providerId}/${b.id}`);
     });
+    return [...virtual, ...models];
   }
 
   async testProvider(providerId: string): Promise<ProviderTestResult> {
@@ -272,7 +353,7 @@ export class ProviderRegistry {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), DEFAULT_LIMITS.router.modelDiscoveryTimeoutMs);
     try {
-      const client = new OpenAICompatibleProvider(provider);
+      const client = this.createClient(provider.id);
       const models = await client.listModels(controller.signal);
       if (!this.data.cachedModels) this.data.cachedModels = {};
       this.data.cachedModels[provider.id] = models;

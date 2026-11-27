@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { BRAND } from "../src/config/branding.ts";
 import { runHeadlessPrompt } from "../src/core/headless.ts";
 import type { PermissionMode } from "../src/core/types.ts";
+import { EventBus } from "../src/core/events.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
+import { ModelRouter } from "../src/providers/router.ts";
+import { formatRouterStatus } from "../src/providers/status.ts";
 import { runTuiApp } from "../src/tui/app.ts";
 
 const PERMISSION_MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
@@ -42,6 +45,40 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const workspaceRoot = resolve(process.cwd());
 
+  if (argv[0] === "router") {
+    const registry = new ProviderRegistry();
+    const router = new ModelRouter(registry, new EventBus());
+    if (argv[1] === "probe") {
+      const wanted = argv[2];
+      const models = new Map<string, { provider: string; model: string }>();
+      for (const row of router.status()) {
+        if (wanted && !row.id.startsWith(wanted)) continue;
+        models.set(`${row.provider}/${row.model}`, { provider: row.provider, model: row.model });
+      }
+      for (const m of models.values()) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 30_000);
+        try {
+          console.log(`${m.provider}/${m.model}: ${await router.probeTools(m.provider, m.model, 0, ctl.signal)}`);
+        } catch (err) {
+          console.log(`${m.provider}/${m.model}: failed (${err instanceof Error ? err.message.slice(0, 80) : "error"})`);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      router.getLedger().flush();
+      return;
+    }
+    if (argv[1] === "reset") {
+      router.getLedger().clearCooldowns();
+      router.getLedger().flush();
+      console.log("Cleared route cooldowns.");
+      return;
+    }
+    console.log(formatRouterStatus(router.status()));
+    return;
+  }
+
   if (argv[0] === "providers") {
     const registry = new ProviderRegistry();
     if (argv[1] === "refresh") {
@@ -51,8 +88,9 @@ async function main(): Promise<void> {
       return;
     }
     for (const p of registry.getProviders()) {
-      const status = registry.isConfigured(p) ? "ready" : `needs ${p.apiKeyEnv ?? "key"}`;
-      console.log(`${p.id.padEnd(14)} ${p.baseUrl.padEnd(55)} [${status}]`);
+      const keys = registry.getKeyCount(p);
+      const status = registry.isConfigured(p) ? (p.apiKeyRequired ? `ready, ${keys} key${keys === 1 ? "" : "s"}` : "ready") : `needs ${p.apiKeyEnv ?? "key"}`;
+      console.log(`${p.id.padEnd(14)} ${p.baseUrl.padEnd(55)} [${status}]${p.signupUrl && !registry.isConfigured(p) ? `  ${p.signupUrl}` : ""}`);
     }
     return;
   }

@@ -125,3 +125,7 @@ export function getCheckpointsDir(sessionId: string): string {
 export function ensureDir(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true });
 }
+
+export function getRouterStatePath(): string {
+  return join(getForgeHome(), "router-state.json");
+}

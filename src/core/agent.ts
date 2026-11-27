@@ -1,6 +1,7 @@
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
+import type { ModelSpec } from "../providers/types.ts";
 import type { ModelRouter } from "../providers/router.ts";
 import { ProviderHttpError } from "../providers/types.ts";
 import { loadProjectMemory } from "../session/project-memory.ts";
@@ -127,7 +128,16 @@ export class Agent {
     return this.activeModelRef;
   }
 
+  getModelSpec(): ModelSpec {
+    return this.deps.router.specFor(this.activeModelRef, this.pinKey);
+  }
+
+  private get pinKey(): string {
+    return `${this.deps.store.sessionId}:${this.id}`;
+  }
+
   setActiveModelRef(ref: ProviderModelRef): void {
+    this.deps.router.clearPin(this.pinKey);
     this.activeModelRef = ref;
     this.deps.store.append("model_change", ref);
   }
@@ -161,7 +171,7 @@ export class Agent {
   }
 
   getContextStats(): ContextStats {
-    return this.context.getStats(this.systemPrompt, this.toolSchemaTokens(), this.activeModelRef, this.totalSessionTokens);
+    return this.context.getStats(this.systemPrompt, this.toolSchemaTokens(), this.activeModelRef, this.totalSessionTokens, this.pinKey);
   }
 
   queueSteering(message: string): void {
@@ -201,7 +211,7 @@ export class Agent {
         },
         store: new SessionStore(this.deps.config.workspaceRoot, undefined, { persist: false }),
       },
-      overrides.modelRef ?? profile.model ?? this.activeModelRef,
+      overrides.modelRef ?? profile.model ?? (profile.preferFast && this.activeModelRef.providerId === "auto" ? { providerId: "auto", modelId: "fast" } : this.activeModelRef),
       {
         profile,
         depth: childDepth,
@@ -322,6 +332,7 @@ export class Agent {
         toolTokens: this.toolSchemaTokens(),
         modelRef: this.activeModelRef,
         signal: controller.signal,
+        pinKey: this.pinKey,
         reason: "manual",
         focus,
       });
@@ -352,6 +363,7 @@ export class Agent {
     const envTag = buildDynamicTurnContext(this.cwd);
     store.append("user_message", { content: `${envTag}\n${userPrompt}` });
 
+    this.deps.router.markCacheBreak(this.pinKey, "low");
     const maxSteps = config.limits.agent.maxStepsPerTurn;
     let steps = 0;
     let finalText = "";
@@ -374,11 +386,8 @@ export class Agent {
           );
         }
 
-        const modelSpec = this.deps.registry.getModelSpec(
-          this.activeModelRef.providerId,
-          this.activeModelRef.modelId
-        );
-        const toolsEnabled = modelSpec.supportsTools && (!isLastStep || maxSteps === 1);
+        const modelSpec = this.deps.router.specFor(this.activeModelRef, this.pinKey);
+        const toolsEnabled = !isLastStep || maxSteps === 1;
         const toolTokens = toolsEnabled ? this.toolSchemaTokens() : 0;
 
         const prepared = await this.context.prepare({
@@ -386,6 +395,7 @@ export class Agent {
           toolTokens,
           modelRef: this.activeModelRef,
           signal: controller.signal,
+          pinKey: this.pinKey,
         });
         if (prepared.error) {
           events.emit({ type: "error", message: prepared.error });
@@ -618,7 +628,8 @@ export class Agent {
           tools: toolsEnabled ? this.deps.tools.listSchemas() : undefined,
           maxTokens: Math.min(modelSpec.maxOutputTokens, config.limits.agent.maxOutputTokensPerTurn),
         },
-        signal
+        signal,
+        { pinKey: this.pinKey }
       );
     } catch (err) {
       if (!(err instanceof ProviderHttpError && err.isContextOverflow) || retriedOverflow) throw err;
@@ -632,6 +643,7 @@ export class Agent {
         toolTokens,
         modelRef: this.activeModelRef,
         signal,
+        pinKey: this.pinKey,
         reason: "overflow",
       });
       if (!res.compacted) throw err;

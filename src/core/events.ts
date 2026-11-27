@@ -11,6 +11,8 @@ export type AgentEvent =
   | { type: "compaction_start"; reason: "auto" | "manual" | "overflow"; currentTokens: number }
   | { type: "compaction_end"; preTokens: number; postTokens: number; summary: string }
   | { type: "failover"; from: string; to: string; reason: string }
+  | { type: "route"; target: string; switched: boolean; reason?: string }
+  | { type: "stream_reset" }
   | { type: "info"; message: string }
   | { type: "warning"; message: string }
   | { type: "error"; message: string }

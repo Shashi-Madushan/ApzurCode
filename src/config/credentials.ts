@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ensureDir, getCredentialsPath } from "./paths.ts";
 
-type CredentialMap = Record<string, string>;
+type CredentialMap = Record<string, string | string[]>;
 
 export type CredentialSource = "env" | "saved" | "none";
 
@@ -37,21 +37,44 @@ export function deleteCredential(providerId: string): void {
   writeFileSync(path, JSON.stringify(current, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
 }
 
-export function resolveApiKey(providerId: string, envVar?: string): string | undefined {
+function splitKeys(value: string): string[] {
+  return value
+    .split(/[,\s]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+export function addCredential(providerId: string, apiKey: string): void {
+  const path = getCredentialsPath();
+  ensureDir(dirname(path));
+  const current = readCredentials();
+  const existing = current[providerId];
+  const list = Array.isArray(existing) ? existing : existing ? [existing] : [];
+  const key = apiKey.trim();
+  if (!key || list.includes(key)) return;
+  current[providerId] = [...list, key];
+  writeFileSync(path, JSON.stringify(current, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+}
+
+export function resolveApiKeys(providerId: string, envVar?: string): string[] {
   if (envVar && process.env[envVar]) {
-    return process.env[envVar];
+    const keys = splitKeys(process.env[envVar]!);
+    if (keys.length > 0) return keys;
   }
-  const stored = readCredentials();
-  return stored[providerId];
+  const stored = readCredentials()[providerId];
+  if (Array.isArray(stored)) return stored.filter(Boolean);
+  return stored ? [stored] : [];
+}
+
+export function resolveApiKey(providerId: string, envVar?: string): string | undefined {
+  return resolveApiKeys(providerId, envVar)[0];
 }
 
 export function hasApiKey(providerId: string, envVar?: string): boolean {
-  return Boolean(resolveApiKey(providerId, envVar));
+  return resolveApiKeys(providerId, envVar).length > 0;
 }
 
 export function getCredentialSource(providerId: string, envVar?: string): CredentialSource {
   if (envVar && process.env[envVar]) return "env";
-  const stored = readCredentials();
-  if (stored[providerId]) return "saved";
-  return "none";
+  return resolveApiKeys(providerId).length > 0 ? "saved" : "none";
 }

@@ -3,6 +3,8 @@ import { formatTokenCount } from "../context/token-counter.ts";
 import type { Agent } from "../core/agent.ts";
 import type { PermissionMode } from "../core/types.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
+import type { ModelRouter } from "../providers/router.ts";
+import { formatRouterStatus } from "../providers/status.ts";
 import { initStarterAgentsMd, loadProjectMemory } from "../session/project-memory.ts";
 import type { SessionStore } from "../session/store.ts";
 import type { CheckpointManager } from "../tools/checkpoints.ts";
@@ -14,6 +16,7 @@ export interface SlashHost {
   workspaceRoot: string;
   permissions: PermissionEngine;
   registry: ProviderRegistry;
+  router: ModelRouter;
   customCommands: Map<string, string>;
   getAgent(): Agent;
   getStore(): SessionStore;
@@ -34,8 +37,78 @@ const MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
 export const HELP_TEXT = [
   "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll) · Alt+Enter (newline)",
   "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
-  "Commands: /model  /provider  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
+  "Commands: /model  /provider  /router  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
 ].join("\n");
+
+async function runRouterCommand(rest: string[], host: SlashHost): Promise<void> {
+  const { router, registry } = host;
+  const sub = rest[0] ?? "status";
+  if (sub === "status") {
+    host.say({ kind: "system", text: formatRouterStatus(router.status()) });
+    return;
+  }
+  if (sub === "reset") {
+    router.getLedger().clearCooldowns();
+    host.say({ kind: "system", text: "Cleared all route cooldowns." });
+    return;
+  }
+  if (sub === "pool") {
+    const name = rest[1];
+    if (!name) {
+      host.say({ kind: "system", text: "Usage: /router pool <name> <provider/model>... | /router pool <name> clear" });
+      return;
+    }
+    if (rest[2] === "clear") {
+      host.say({ kind: "system", text: registry.removePool(name) ? `Removed pool "${name}".` : `No custom pool "${name}".` });
+      return;
+    }
+    const refs = rest.slice(2).map((r) => {
+      const i = r.indexOf("/");
+      return i > 0 ? { providerId: r.slice(0, i), modelId: r.slice(i + 1) } : null;
+    });
+    if (refs.length === 0 || refs.some((r) => r === null)) {
+      host.say({ kind: "system", text: "Give models as provider/model, in priority order." });
+      return;
+    }
+    registry.setPool(name, refs as Array<{ providerId: string; modelId: string }>);
+    host.say({ kind: "system", text: `Pool "${name}" set (${refs.length} models). Select it with /model → auto:${name}.` });
+    return;
+  }
+  if (sub === "pools") {
+    const custom = Object.entries(registry.getPools()).map(([n, refs]) => `auto:${n} = ${refs.map((r) => `${r.providerId}/${r.modelId}`).join(", ") || "(empty)"}`);
+    host.say({ kind: "system", text: ["auto = best available, sticky", "auto:fast = fast/small models (subagents)", "auto:long = 200k+ context models", ...custom].join("\n") });
+    return;
+  }
+  if (sub === "probe") {
+    const wanted = rest[1];
+    const models = new Map<string, { provider: string; model: string }>();
+    for (const row of router.status()) {
+      if (wanted && !row.id.startsWith(wanted)) continue;
+      models.set(`${row.provider}/${row.model}`, { provider: row.provider, model: row.model });
+    }
+    if (models.size === 0) {
+      host.say({ kind: "system", text: "No matching routes to probe." });
+      return;
+    }
+    host.say({ kind: "system", text: `Probing tool support on ${models.size} model(s)...` });
+    host.render();
+    const results: string[] = [];
+    for (const m of models.values()) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 30_000);
+      try {
+        results.push(`${m.provider}/${m.model}: ${await router.probeTools(m.provider, m.model, 0, ctl.signal)}`);
+      } catch (err) {
+        results.push(`${m.provider}/${m.model}: failed (${err instanceof Error ? err.message.slice(0, 80) : "error"})`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    host.say({ kind: "system", text: results.join("\n") });
+    return;
+  }
+  host.say({ kind: "system", text: "Usage: /router [status | pools | pool <name> <provider/model>... | probe [provider/model] | reset]" });
+}
 
 async function runProviderCommand(rest: string[], host: SlashHost): Promise<void> {
   const { registry } = host;
@@ -91,6 +164,9 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       return false;
     case "/provider":
       await runProviderCommand(rest, host);
+      return false;
+    case "/router":
+      await runRouterCommand(rest, host);
       return false;
     case "/mode": {
       const target = rest[0] as PermissionMode | undefined;

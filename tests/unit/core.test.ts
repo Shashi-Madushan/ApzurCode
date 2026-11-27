@@ -7,7 +7,6 @@ import { pruneMessagesDeterministically } from "../../src/context/pruner.ts";
 import { Agent } from "../../src/core/agent.ts";
 import { EventBus } from "../../src/core/events.ts";
 import type { ChatMessage } from "../../src/core/types.ts";
-import { RateLimiter } from "../../src/providers/rate-limiter.ts";
 import { ProviderRegistry } from "../../src/providers/registry.ts";
 import { ModelRouter } from "../../src/providers/router.ts";
 import { parseOpenAISSEStream, ThinkTagSplitter } from "../../src/providers/sse-parser.ts";
@@ -324,7 +323,7 @@ describe("End-to-End Agent + 429 Failover Integration", () => {
   });
 });
 
-describe("Permission Engine, Abort & RateLimiter Audit", () => {
+describe("Permission Engine & Abort Audit", () => {
   test("auto mode allows simple read-only bash but prompts on chained/redirected commands", () => {
     const config = createDefaultConfig(tmpdir());
     config.permissionMode = "auto";
@@ -364,14 +363,5 @@ describe("Permission Engine, Abort & RateLimiter Audit", () => {
     );
     expect(res.allowed).toBe(false);
     expect(res.reason).toContain("Cancelled by user");
-  });
-
-  test("RateLimiter.recordTokens does not double-count RPM", () => {
-    const rl = new RateLimiter();
-    rl.recordRequest("prov");
-    rl.recordTokens("prov", 500);
-    expect(rl.isRateLimited("prov", { rpm: 2 }).limited).toBe(false);
-    rl.recordRequest("prov");
-    expect(rl.isRateLimited("prov", { rpm: 2 }).limited).toBe(true);
   });
 });

@@ -22,6 +22,7 @@ export interface PrepareParams {
   toolTokens: number;
   modelRef: ProviderModelRef;
   signal: AbortSignal;
+  pinKey?: string;
 }
 
 export interface ContextManagerDeps {
@@ -68,8 +69,8 @@ export class ContextManager {
     }
   }
 
-  getStats(systemPrompt: string, toolTokens: number, modelRef: ProviderModelRef, totalTokens: number): ContextStats {
-    const spec = this.deps.registry.getModelSpec(modelRef.providerId, modelRef.modelId);
+  getStats(systemPrompt: string, toolTokens: number, modelRef: ProviderModelRef, totalTokens: number, pinKey?: string): ContextStats {
+    const spec = this.deps.router.specFor(modelRef, pinKey);
     const messages = reconstructActiveMessages(this.deps.store);
     const estimated = this.calibrated(this.rawEstimate(systemPrompt, messages, toolTokens));
     const tokens = Math.max(estimated, this.lastPromptTokens);
@@ -81,9 +82,9 @@ export class ContextManager {
     params: PrepareParams & { reason: "auto" | "manual" | "overflow"; focus?: string; messages?: ChatMessage[] }
   ) {
     const { registry, store, config, checkpoints } = this.deps;
-    const spec = registry.getModelSpec(params.modelRef.providerId, params.modelRef.modelId);
+    const spec = this.deps.router.specFor(params.modelRef, params.pinKey);
     const compactionRef = registry.getCompactionRef();
-    const compactionSpec = registry.getModelSpec(compactionRef.providerId, compactionRef.modelId);
+    const compactionSpec = this.deps.router.specFor(compactionRef);
     const result = await this.compactor.compact({
       store,
       messages: params.messages ?? reconstructActiveMessages(store),
@@ -100,12 +101,13 @@ export class ContextManager {
       signal: params.signal,
     });
     if (result.payload) this.lastPromptTokens = result.payload.postTokens;
+    if (result.compacted && params.pinKey) this.deps.router.markCacheBreak(params.pinKey, "full");
     return result;
   }
 
   async prepare(params: PrepareParams): Promise<{ messages: ChatMessage[]; compacted: boolean; error?: string }> {
     const { registry, store, config } = this.deps;
-    const spec = registry.getModelSpec(params.modelRef.providerId, params.modelRef.modelId);
+    const spec = this.deps.router.specFor(params.modelRef, params.pinKey);
     const effectiveWindow = computeEffectiveWindow(spec.contextWindow, spec.maxOutputTokens);
 
     let messages = reconstructActiveMessages(store);
