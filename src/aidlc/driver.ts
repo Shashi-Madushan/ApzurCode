@@ -7,7 +7,7 @@ import { DOCS_DIR, QUESTION_FORMAT, STAGES, questionsFile, stageById, type Aidlc
 export interface AidlcHost {
   root: string;
   runStage(prompt: string): Promise<{ aborted: boolean }>;
-  ask(question: string): Promise<string>;
+  ask(question: string): Promise<string | null>;
   say(text: string): void;
 }
 
@@ -53,6 +53,11 @@ async function runOnce(host: AidlcHost, stage: AidlcStage, state: AidlcState, ex
   return !res.aborted;
 }
 
+function cancelled(host: AidlcHost, stage: AidlcStage): false {
+  appendAudit(host.root, { heading: `${stage.title}: cancelled`, context: "user cancelled at a prompt" });
+  return false;
+}
+
 async function answerQuestions(host: AidlcHost, stage: AidlcStage, state: AidlcState): Promise<boolean> {
   const file = join(host.root, questionsFile(stage));
   for (let round = 0; round < MAX_QUESTION_ROUNDS; round++) {
@@ -61,6 +66,7 @@ async function answerQuestions(host: AidlcHost, stage: AidlcStage, state: AidlcS
     if (!hasUnanswered(text)) return true;
     appendAudit(host.root, { heading: `${stage.title}: questions`, response: `Waiting for answers in ${questionsFile(stage)}` });
     const reply = await host.ask(`Please answer the questions in ${questionsFile(stage)} (fill in each [Answer]: tag), then reply "done".`);
+    if (reply === null) return cancelled(host, stage);
     appendAudit(host.root, { heading: `${stage.title}: questions answered`, input: reply });
     if (!(await runOnce(host, stage, state, "The user answered the questions file. Read it, check for contradictions or gaps, then finish the stage output."))) return false;
   }
@@ -71,6 +77,10 @@ async function runStage(host: AidlcHost, stage: AidlcStage, state: AidlcState): 
   appendAudit(host.root, { heading: `${stage.title}: start`, input: state.request, context: stage.phase });
   host.say(`AI-DLC · ${stage.title}`);
   let extra: string | undefined;
+  const earlier = readIfExists(join(host.root, questionsFile(stage)));
+  if (earlier !== null && !hasUnanswered(earlier)) {
+    extra = `${questionsFile(stage)} already exists with the user's answers. Read it and use it; do not rewrite it or ask the same questions again.`;
+  }
 
   for (let revision = 0; revision <= MAX_REVISIONS; revision++) {
     if (!(await runOnce(host, stage, state, extra))) return "aborted";
@@ -89,7 +99,11 @@ async function runStage(host: AidlcHost, stage: AidlcStage, state: AidlcState): 
       return "done";
     }
 
-    const reply = await host.ask(`${stage.title} is ready for review: ${stage.output}\nReply "approve" to continue, or describe the changes you want.`);
+    const reply = await host.ask(`${stage.title} is ready for review: ${stage.output}\nReply "approve" to continue, or describe the changes you want. Esc cancels the run.`);
+    if (reply === null) {
+      cancelled(host, stage);
+      return "aborted";
+    }
     appendAudit(host.root, { heading: `${stage.title}: approval`, input: reply, context: APPROVE.test(reply) ? "approved" : "changes requested" });
     if (APPROVE.test(reply)) return "done";
     extra = `The user reviewed ${stage.output} and requested changes. Update the files, then finish.\nUser feedback: ${reply}`;

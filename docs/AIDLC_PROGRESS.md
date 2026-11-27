@@ -57,3 +57,4 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - Phase 1 started.
 - Phase 1 code done: 191 tests pass, tsc clean. Not done: live TUI check, write-scope enforcement per stage (stage prompts say docs only, nothing checks it yet), gate shown as a plain question (panel is Phase 4).
 - Live TUI check passed: questions file, gates, changes requested, approve and finish all worked; state and audit files correct. Rough edges for Phase 4: the `/aidlc` line is not echoed, the composer gives no hint while waiting at a gate, and Esc does nothing at a gate (it only stops a running stage, and `/aidlc resume` continues after that).
+- Rough edges fixed: `/aidlc` line echoed, composer title shows when a reply is expected, Esc cancels a waiting gate (audit logs it, `/aidlc resume` continues), and a resumed stage is told not to redo an already answered questions file.

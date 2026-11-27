@@ -145,6 +145,26 @@ describe("aidlc driver", () => {
     expect(said.join("\n")).toContain("did not produce");
   });
 
+  test("cancelling at a gate stops the run, logs it, and resume continues", async () => {
+    const cancelling = makeHost({ ask: async () => null });
+    const res = await runAidlc(cancelling.host, "x");
+    expect(res).toEqual({ completed: false, stoppedAt: "requirements-analysis" });
+    expect(readFileSync(join(root, "aidlc-docs/audit.md"), "utf8")).toContain("Requirements Analysis: cancelled");
+    expect(loadState(root)!.stages["workspace-detection"]).toBe("done");
+
+    const resumed = makeHost();
+    expect((await runAidlc(resumed.host)).completed).toBe(true);
+    expect(resumed.prompts[0]).toContain("# AI-DLC stage: Requirements Analysis");
+  });
+
+  test("a stage with an already answered questions file is told not to re-ask", async () => {
+    write("aidlc-docs/requirements-analysis-questions.md", "## Question 1\nA) a\n\n[Answer]: A\n");
+    const { host, prompts } = makeHost();
+    await runAidlc(host, "x");
+    const requirements = prompts.find((p) => p.includes("# AI-DLC stage: Requirements Analysis"))!;
+    expect(requirements).toContain("already exists with the user's answers");
+  });
+
   test("without a request or saved run it only prints usage", async () => {
     const { host, said, prompts } = makeHost();
     const res = await runAidlc(host);

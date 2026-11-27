@@ -99,6 +99,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let showDetails = false; // Ctrl+O toggles thinking & verbose tool output
   let isStreaming = false;
   let aidlcRunning = false;
+  let cancelAidlcAsk: (() => void) | null = null;
   let spinnerIdx = 0;
   let gitBranch = getGitBranchSafe(opts.workspaceRoot);
   let lastCwdForBranch = opts.workspaceRoot;
@@ -392,10 +393,17 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
       aidlcRunning = true;
+      blocks.push({ kind: "user", text: request ? `/aidlc ${request}` : "/aidlc resume" });
       const host: AidlcHost = {
         root: opts.workspaceRoot,
         runStage: (prompt) => agent.runTurn(prompt),
-        ask: askUser,
+        ask: (question) =>
+          new Promise<string | null>((resolve) => {
+            blocks.push({ kind: "system", text: `? ${question}` });
+            pendingAnswer = resolve;
+            cancelAidlcAsk = () => resolve(null);
+            scheduleRender();
+          }),
         say: (text) => {
           blocks.push({ kind: "system", text });
           scheduleRender();
@@ -504,7 +512,11 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const borderCol = isStreaming ? STYLE.yellow : STYLE.cyan;
     const rawComposerTitle = isStreaming
       ? ` Streaming — type to steer · Esc to cancel `
-      : ` Prompt `;
+      : pendingAnswer
+        ? cancelAidlcAsk
+          ? ` AI-DLC — type your reply · Esc cancels the run `
+          : ` Answer — type your reply and press Enter `
+        : ` Prompt `;
     const composerTitle = truncateVisible(rawComposerTitle, Math.max(10, cols - 6));
     const composerFill = Math.max(1, cols - visibleWidth(composerTitle) - 3);
     frame.push(
@@ -760,6 +772,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       if (pendingAnswer) {
         const answer = pendingAnswer;
         pendingAnswer = null;
+        cancelAidlcAsk = null;
         blocks.push({ kind: "user", text: raw });
         answer(raw);
         scheduleRender();
@@ -871,6 +884,11 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             suggestions = [];
           } else if (isStreaming) {
             agent.abort();
+          } else if (pendingAnswer && cancelAidlcAsk) {
+            pendingAnswer = null;
+            cancelAidlcAsk();
+            cancelAidlcAsk = null;
+            blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
           }
           scheduleRender();
           continue;
