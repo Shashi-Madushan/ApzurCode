@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DOCS_DIR, STAGES } from "./stages.ts";
 
-export type StageStatus = "pending" | "done" | "skipped";
+export type StageStatus = "pending" | "planned" | "done" | "skipped";
 
 export interface AidlcState {
   request: string;
@@ -21,10 +21,10 @@ export function newState(request: string, now = new Date()): AidlcState {
 }
 
 export function renderState(state: AidlcState): string {
-  const next = STAGES.find((s) => state.stages[s.id] === "pending");
+  const next = STAGES.find((s) => state.stages[s.id] === "pending" || state.stages[s.id] === "planned");
   const lines = STAGES.map((s) => {
     const status = state.stages[s.id] ?? "pending";
-    return `- [${status === "pending" ? " " : "x"}] ${s.id} — ${status}`;
+    return `- [${status === "pending" || status === "planned" ? " " : "x"}] ${s.id} — ${status}`;
   });
   return [
     "# AI-DLC State",
@@ -51,7 +51,7 @@ export function parseState(text: string): AidlcState | null {
   }
   const stages: Record<string, StageStatus> = {};
   for (const s of STAGES) stages[s.id] = "pending";
-  for (const m of text.matchAll(/^- \[[ x]\] (\S+) — (pending|done|skipped)$/gm)) {
+  for (const m of text.matchAll(/^- \[[ x]\] (\S+) — (pending|planned|done|skipped)$/gm)) {
     if (m[1]! in stages) stages[m[1]!] = m[2] as StageStatus;
   }
   return { request: parsedRequest, startedAt: started[1]!.trim(), stages };

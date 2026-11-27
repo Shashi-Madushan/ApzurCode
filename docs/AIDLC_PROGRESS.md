@@ -24,12 +24,14 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - [x] Integration test with the scripted provider
 - [x] Live check in the TUI (scripted provider, real pty)
 
-### Phase 2: rest of Inception
-- [ ] reverse-engineering (existing code only)
-- [ ] user-stories (plan, then generate)
-- [ ] application-design
-- [ ] units-generation
-- [ ] Plan files with `[ ]` checkboxes tracked by the driver
+### Phase 2: rest of Inception (done)
+- [x] reverse-engineering (brownfield only, skipped by default)
+- [x] user-stories (plan, then generate)
+- [x] application-design (plan, then generate)
+- [x] units-generation (plan, then generate; `## Units` list is machine-readable for Phase 3)
+- [x] Plan files with `[ ]` checkboxes tracked by the driver
+- [x] Stage routing: `- <stage-id>: run|skip — reason` lines in earlier outputs decide conditional stages
+- [x] Live TUI check
 
 ### Phase 3: Construction
 - [ ] Per-unit loop: functional-design, nfr-requirements, nfr-design, infrastructure-design (conditional)
@@ -58,3 +60,5 @@ The model does the thinking inside a stage. Code enforces the process: a driver 
 - Phase 1 code done: 191 tests pass, tsc clean. Not done: live TUI check, write-scope enforcement per stage (stage prompts say docs only, nothing checks it yet), gate shown as a plain question (panel is Phase 4).
 - Live TUI check passed: questions file, gates, changes requested, approve and finish all worked; state and audit files correct. Rough edges for Phase 4: the `/aidlc` line is not echoed, the composer gives no hint while waiting at a gate, and Esc does nothing at a gate (it only stops a running stage, and `/aidlc resume` continues after that).
 - Rough edges fixed: `/aidlc` line echoed, composer title shows when a reply is expected, Esc cancels a waiting gate (audit logs it, `/aidlc resume` continues), and a resumed stage is told not to redo an already answered questions file.
+- Phase 2 done: 199 tests pass, tsc clean, live pty run walked questions, plan gates, routing skips (reverse-engineering, units-generation) and finished. New state value `planned` marks an approved plan awaiting generation.
+- Phase 2 notes: routing lines are the contract between stages (a missing line means run, except reverse-engineering which skips). In 1.x, Units Generation requires Application Design; here units can still run when design is skipped, and the routing decision is the user's call at the Workflow Planning gate. Prompts for user-stories and units-generation follow the 1.x detail files; application-design and reverse-engineering prompts are written from the core workflow and not yet compared to their detail files.
