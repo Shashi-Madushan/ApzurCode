@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" width="400" height="280" role="img" aria-label="apzur code">
+  <title>Apzur Code</title>
+  <rect width="200" height="140" fill="#F4F7FB"/>
+  <text x="24" y="78" font-size="38" font-weight="500" fill="#0F1218" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">apzur</text>
+  <rect x="150" y="48" width="14" height="32" rx="2" fill="#2563EB"/>
+  <text x="26" y="104" font-size="12" letter-spacing="6" fill="#2563EB" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">CODE</text>
+</svg>

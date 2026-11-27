@@ -1,10 +1,10 @@
-# Forge CLI Agent — Audit & Roadmap to a Fully Functional Coding Agent
+# Apzur Code Agent — Audit & Roadmap to a Fully Functional Coding Agent
 
 Audited at commit `6607cce` + staged changes (2026-11-26). Baseline: `bun test` 15/15 pass; `tsc --noEmit` fails (136 errors).
 
 ## 1. How the agent works today
 
-`bin/forge.ts` → TUI (`src/tui/app.ts`, 1466 lines) or headless (`src/core/headless.ts`) → one `AgentLoop`.
+`bin/apzur.ts` → TUI (`src/tui/app.ts`, 1466 lines) or headless (`src/core/headless.ts`) → one `AgentLoop`.
 
 `AgentLoop.runTurn` per step: rebuild messages from the session tree → prune at 60% → compact at 75% → stream via `ModelRouter` (retry, 429/503 failover, overflow recovery) → append assistant node → run tool calls (parallel if all read-only, else serial) → drain steering queue → repeat until no tool calls or `maxStepsPerTurn` (25).
 
@@ -51,7 +51,7 @@ Verification: `tsc --noEmit` clean, `bun test` 35/35 passing. The TUI changes ar
 | Tools | `multi_edit`, `list_dir`, `todo_write`, `ask_user`, `exit_plan_mode`, `web_fetch` (SSRF-guarded), background bash (`bash_output`/`bash_kill`), ripgrep-backed `grep`, `task` |
 | One agent class | `Agent` in `src/core/agent.ts` serves root and subagents. An `AgentProfile` (system prompt, tool scope, model, step budget) is the only difference; `agent.spawn(profile)` builds a child |
 | Subagents | in-memory sessions, scoped tools, private event bus, global concurrency limit, depth limit, edits attributed to the parent turn for `/rewind`, TUI progress blocks, `/agents` |
-| Extensibility | profiles in `.forge/agents/*.md`, custom slash commands in `.forge/commands/*.md`, pre/post tool hooks, MCP stdio client (`mcpServers` in settings) |
+| Extensibility | profiles in `.apzur/agents/*.md`, custom slash commands in `.apzur/commands/*.md`, pre/post tool hooks, MCP stdio client (`mcpServers` in settings) |
 | Headless | `-c`, `--session`, stdin prompts, `--allow`, `--max-steps`, mode validation, non-zero exit on error, usage and tool log in JSON |
 
 ### Not done
@@ -66,7 +66,7 @@ Verification: `tsc --noEmit` clean, `bun test` 35/35 passing. The TUI changes ar
 Root: system = main profile prompt + project instructions + memory; user = the user's prompt.
 Subagent: system = profile prompt (+ project context unless `projectContext: false`); user = the `prompt` argument the parent supplied. The child never sees the parent's history.
 
-Custom profile (`.forge/agents/reviewer.md`):
+Custom profile (`.apzur/agents/reviewer.md`):
 
 ```
 ---
@@ -82,7 +82,7 @@ You are a strict code reviewer...
 
 | Problem | Fix |
 |---|---|
-| Repo-controlled hooks/MCP/allow rules/dirs | Only global `~/.forge/settings.json` may set `hooks`, `mcpServers`, `allowedDirs`, `permissions.allow`, `permissionMode`; ignored project keys are reported at startup |
+| Repo-controlled hooks/MCP/allow rules/dirs | Only global `~/.apzur/settings.json` may set `hooks`, `mcpServers`, `allowedDirs`, `permissions.allow`, `permissionMode`; ignored project keys are reported at startup |
 | `/rewind` broken after compaction | Compaction no longer re-appends messages; the compaction node records `firstKeptEntryId`, so entry ids and checkpoints stay valid |
 | Late, uncalibrated compaction | Tool-schema tokens counted; estimate calibrated from provider `promptTokens` (`ContextManager`) |
 | Compaction overflowing its own model | Rolling chunked summarization sized to the compaction model's window; previous summary is merged, not re-summarized; non-shrinking summaries rejected |
@@ -91,7 +91,7 @@ You are a strict code reviewer...
 | Memory invisible until compaction | System prompt reloaded after a successful `memory_write` |
 | Pruner dropped real errors / kept huge args | Errors collapse only when the same command/path later succeeded; aged tool-call arguments trimmed (JSON stays valid) |
 | Nudges polluting history | Step-budget, empty-response and token-limit notes are sent with the request only |
-| Subagent leaks | Report capped, tokens credited to parent, failed-child transcript saved under `~/.forge/subagent-logs`, permission prompts name the agent, session approvals scoped per agent |
+| Subagent leaks | Report capped, tokens credited to parent, failed-child transcript saved under `~/.apzur/subagent-logs`, permission prompts name the agent, session approvals scoped per agent |
 | Resume/scale | Checkpoint ledger restored on resume; session previews use a bounded read; optional `sessionRetentionDays`; git branch lookup cached; `runTurn` guards re-entrancy |
 | Agent god class | Context handling moved to `ContextManager`, streaming to `model-stream.ts` |
 

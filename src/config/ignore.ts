@@ -88,7 +88,7 @@ function findGitRoot(startDir: string): string | null {
 export type IgnoreMatcher = (relPath: string, isDir: boolean) => boolean;
 
 /**
- * Builds a matcher backed by `.gitignore` (and optional `.forgeignore`) in `rootDir`
+ * Builds a matcher backed by `.gitignore` (and optional `.apzurignore`) in `rootDir`
  * (plus repo root `.gitignore` when inside a subdirectory). Always ignores `.git`.
  */
 export function createIgnoreMatcher(rootDir: string): IgnoreMatcher {
@@ -101,6 +101,7 @@ export function createIgnoreMatcher(rootDir: string): IgnoreMatcher {
     candidateFiles.push(join(gitRoot, ".gitignore"));
   }
   candidateFiles.push(join(resolvedRoot, ".gitignore"));
+  candidateFiles.push(join(resolvedRoot, ".apzurignore"));
   candidateFiles.push(join(resolvedRoot, ".forgeignore"));
 
   let loadedAnyFile = false;
@@ -115,9 +116,9 @@ export function createIgnoreMatcher(rootDir: string): IgnoreMatcher {
     }
   }
 
-  // Fallback defaults only if no .gitignore/.forgeignore exists at all
+  // Fallback defaults only if no .gitignore/.apzurignore exists at all
   if (!loadedAnyFile) {
-    rules.push(...parseIgnoreFile("node_modules/\n.DS_Store\n.forge/\n"));
+    rules.push(...parseIgnoreFile("node_modules/\n.DS_Store\n.apzur/\n.forge/\n"));
   }
 
   return (relPath: string, isDir: boolean): boolean => {

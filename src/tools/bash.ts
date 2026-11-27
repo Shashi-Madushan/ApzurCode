@@ -5,7 +5,7 @@ import { resolveWorkspacePath } from "./path-guard.ts";
 import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
-const CWD_SENTINEL = "__FORGE_CWD_SENTINEL__";
+const CWD_SENTINEL = "__APZUR_CWD_SENTINEL__";
 
 function truncateHeadTail(text: string, maxBytes: number): string {
   const buf = Buffer.from(text, "utf8");
@@ -53,7 +53,7 @@ export const bashTool: ToolDefinition = {
       return { ok: true, output: `Started background process ${id}. Use bash_output with id "${id}" to read output, bash_kill to stop it.` };
     }
 
-    const wrapped = `${command}\n__forge_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__forge_exit`;
+    const wrapped = `${command}\n__apzur_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__apzur_exit`;
 
     return new Promise((resolvePromise) => {
       const child = spawn("/bin/bash", ["-lc", wrapped], {

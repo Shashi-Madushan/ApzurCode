@@ -3,6 +3,9 @@ import { formatTokenCount } from "../context/token-counter.ts";
 import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
 import { padRightVisible, STYLE, truncateVisible, visibleWidth } from "./screen.ts";
 
+const COMPACT_BELOW_COLS = 74;
+const THREE_COLUMN_FROM_COLS = 100;
+
 function fgRgb(r: number, g: number, b: number): string {
   return `\x1b[38;2;${r};${g};${b}m`;
 }
@@ -12,39 +15,39 @@ function bgRgb(r: number, g: number, b: number): string {
 }
 
 /**
- * Renders the 5-row truecolor half-block pixel emblem from BRAND (or a custom BrandConfig).
+ * Renders the wordmark from BRAND.wordmarkGrid as half-block rows, with the caption set in the empty space under the letters.
  */
-export function renderBrandLogo(brand: BrandConfig = BRAND): string[] {
-  const rows: string[] = [];
-  const grid = brand.logoGrid;
-  const palette = brand.logoPalette;
+export function renderWordmark(brand: BrandConfig = BRAND): string[] {
+  const grid = brand.wordmarkGrid;
   const width = Math.max(...grid.map((r) => r.length));
+  const letterTop: [number, number, number] = [196, 224, 255];
+  const letterBottom: [number, number, number] = [74, 150, 250];
+  const cursor: [number, number, number] = [125, 235, 248];
+  const cursorFrom = 10 + brand.wordmarkCaption.length + 1;
+  const colorAt = (ch: string | undefined, y: number): [number, number, number] | null => {
+    if (!ch || ch === " ") return null;
+    const t = y / Math.max(1, grid.length - 1);
+    return [0, 1, 2].map((i) => Math.round(letterTop[i]! + (letterBottom[i]! - letterTop[i]!) * t)) as [number, number, number];
+  };
 
+  const [ar, ag, ab] = brand.accentRgb;
+  const caption = brand.wordmarkCaption;
+  const captionStart = 10;
+  const rows: string[] = [];
   for (let y = 0; y < grid.length; y += 2) {
-    const topRow = (grid[y] ?? "").padEnd(width, " ");
-    const botRow = (grid[y + 1] ?? "").padEnd(width, " ");
-    const [tr, tg, tb] = palette[y] ?? brand.accentRgb;
-    const [br, bg, bb] = palette[y + 1] ?? [tr, tg, tb];
-
+    const lastRow = y + 2 >= grid.length;
     let line = "";
     for (let x = 0; x < width; x++) {
-      const topOn = topRow[x] !== " ";
-      const botOn = botRow[x] !== " ";
-
-      const shift = Math.min(24, x * 2);
-      const tFg = fgRgb(Math.min(255, tr + shift), tg, Math.min(255, tb + shift));
-      const bFg = fgRgb(Math.min(255, br + shift), bg, Math.min(255, bb + shift));
-      const bBg = bgRgb(Math.min(255, br + shift), bg, Math.min(255, bb + shift));
-
-      if (topOn && botOn) {
-        line += `${tFg}${bBg}▀${STYLE.reset}`;
-      } else if (topOn && !botOn) {
-        line += `${tFg}▀${STYLE.reset}`;
-      } else if (!topOn && botOn) {
-        line += `${bFg}▄${STYLE.reset}`;
-      } else {
-        line += " ";
-      }
+      const top = colorAt((grid[y] ?? "")[x], y);
+      const bot = colorAt((grid[y + 1] ?? "")[x], y + 1);
+      const isCursor = lastRow && x >= cursorFrom;
+      const captionChar = lastRow && x >= captionStart ? caption[x - captionStart] : undefined;
+      if (isCursor) line += `${fgRgb(...cursor)}█${STYLE.reset}`;
+      else if (!top && !bot && captionChar && captionChar !== " ") line += `${fgRgb(ar, ag, ab)}${captionChar}${STYLE.reset}`;
+      else if (top && bot) line += `${fgRgb(...top)}${bgRgb(...bot)}▀${STYLE.reset}`;
+      else if (top) line += `${fgRgb(...top)}▀${STYLE.reset}`;
+      else if (bot) line += `${fgRgb(...bot)}▄${STYLE.reset}`;
+      else line += " ";
     }
     rows.push(line);
   }
@@ -92,12 +95,12 @@ function renderMiniBar(ratio: number, width = 10): string {
 }
 
 /**
- * Renders a clean 3-column Antigravity-inspired top header:
+ * Renders the top header:
  *   Column 1: Pixel-art brand logo (from src/config/branding.ts)
  *   Column 2: App name & version, PWD + git branch, session ID, workspace status
  *   Column 3: Active model & provider, permission mode, context usage bar, compaction target
  *
- * Gracefully adapts to 2 columns on medium widths (< 80 cols) and a compact 2-line bar on short windows (< 18 rows).
+ * Uses a stacked layout from 74 cols and a compact 2-line bar on narrow (< 74 cols) or short (< 18 rows) windows.
  */
 export function renderTopHeader(p: HeaderRenderParams): string[] {
   const brand = p.brand ?? BRAND;
@@ -114,13 +117,13 @@ export function renderTopHeader(p: HeaderRenderParams): string[] {
   const branchText = p.gitBranch ? ` ${fgRgb(167, 139, 250)}(${p.gitBranch})${STYLE.reset}` : "";
 
   // Compact mode for very short or narrow terminal windows
-  if (p.rows < 18 || p.cols < 56) {
+  if (p.rows < 18 || p.cols < COMPACT_BELOW_COLS) {
     const line1 = ` ${accentTitle}${brand.displayName} ${brand.version}${STYLE.reset}${spin} ${dividerColor}│${STYLE.reset} ${softWhite}${p.modelRef.providerId}/${p.modelRef.modelId}${STYLE.reset} ${dividerColor}│${STYLE.reset} ${renderModeIndicator(p.mode)}`;
     const line2 = ` ${mutedGray}${p.cwdShort}${STYLE.reset}${branchText} ${dividerColor}│${STYLE.reset} ${mutedGray}Ctx ${formatTokenCount(p.contextTokens)}/${formatTokenCount(p.contextWindow)} (${pct}%)${STYLE.reset}`;
     return [truncateVisible(line1, p.cols), truncateVisible(line2, p.cols), ""];
   }
 
-  const logo = renderBrandLogo(brand);
+  const logo = renderWordmark(brand);
   const logoW = visibleWidth(logo[0] ?? "");
   const leftPad = "  ";
   const col1Gap = "   ";
@@ -141,14 +144,12 @@ export function renderTopHeader(p: HeaderRenderParams): string[] {
     "",
   ];
 
-  const out: string[] = [""]; // clean top breathing room
+  const out: string[] = [""];
 
-  // 3-column layout when terminal width >= 80 cols
-  if (p.cols >= 80) {
-    const remaining = p.cols - leftPad.length - logoW - col1Gap.length - 5; // 5 for "  │  "
+  if (p.cols >= THREE_COLUMN_FROM_COLS) {
+    const remaining = p.cols - leftPad.length - logoW - col1Gap.length - 5;
     const col2W = Math.max(24, Math.min(40, Math.floor(remaining * 0.42)));
     const col3W = Math.max(24, remaining - col2W);
-
     for (let i = 0; i < logo.length; i++) {
       const c2 = padRightVisible(col2Lines[i] ?? "", col2W);
       const c3 = truncateVisible(col3Lines[i] ?? "", col3W);
@@ -156,13 +157,12 @@ export function renderTopHeader(p: HeaderRenderParams): string[] {
       out.push(truncateVisible(`${leftPad}${logo[i]}${col1Gap}${c2}${sep}${c3}`, p.cols));
     }
   } else {
-    // 2-column graceful fallback for medium widths (56..79 cols)
     const stacked = [
       col2Lines[0]!,
+      col2Lines[1]!,
       col3Lines[0]!,
       `${renderModeIndicator(p.mode)}  ${dividerColor}·${STYLE.reset}  ${mutedGray}${formatTokenCount(p.contextTokens)}/${formatTokenCount(p.contextWindow)} (${pct}%)${STYLE.reset}`,
-      col2Lines[1]!,
-      "",
+      col2Lines[3]!,
     ];
     for (let i = 0; i < logo.length; i++) {
       out.push(truncateVisible(`${leftPad}${logo[i]}${col1Gap}${stacked[i] ?? ""}`, p.cols));

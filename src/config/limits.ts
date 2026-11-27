@@ -1,7 +1,7 @@
 /**
  * Single source of truth for all runtime limits, timeouts, and thresholds.
- * Any value here can be edited directly or overridden per-user in ~/.forge/settings.json
- * or per-project in .forge/settings.json under the "limits" key.
+ * Any value here can be edited directly or overridden per-user in ~/.apzur/settings.json
+ * or per-project in .apzur/settings.json under the "limits" key.
  */
 export interface LimitsConfig {
   agent: {
@@ -51,9 +51,9 @@ export interface LimitsConfig {
     maxMemoryLines: number;
     /** Max bytes loaded from project MEMORY.md */
     maxMemoryBytes: number;
-    /** Max lines loaded from ~/.forge/AGENTS.md */
+    /** Max lines loaded from ~/.apzur/AGENTS.md */
     maxGlobalInstructionsLines: number;
-    /** Max bytes loaded from ~/.forge/AGENTS.md */
+    /** Max bytes loaded from ~/.apzur/AGENTS.md */
     maxGlobalInstructionsBytes: number;
     /** Max lines loaded from repo AGENTS.md / agent.md / CLAUDE.md */
     maxRepoInstructionsLines: number;

@@ -63,7 +63,7 @@ export const multiEditTool: ToolDefinition = {
     }
 
     ctx.checkpoints.snapshotFile(ctx.sessionNodeId, fullPath);
-    const tmpPath = `${fullPath}.forge-tmp-${process.pid}-${Date.now()}`;
+    const tmpPath = `${fullPath}.apzur-tmp-${process.pid}-${Date.now()}`;
     writeFileSync(tmpPath, working, "utf8");
     renameSync(tmpPath, fullPath);
     recordFileState(ctx, fullPath);

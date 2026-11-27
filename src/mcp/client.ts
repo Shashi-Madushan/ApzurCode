@@ -92,7 +92,7 @@ export class McpClient {
       this.request("initialize", {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "forge", version: "0.1.0" },
+        clientInfo: { name: "apzur", version: "0.2.0" },
       }),
       spawnError,
     ]);

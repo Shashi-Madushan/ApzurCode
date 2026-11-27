@@ -1,15 +1,16 @@
 {
-  "name": "forge-cli-agent",
+  "name": "apzur-code",
   "version": "0.1.0",
   "description": "Local-first, multi-provider CLI coding agent with session tree memory, tools, automatic context compaction, and free-tier OpenAI-compatible routing.",
   "type": "module",
   "bin": {
-    "forge": "./bin/forge.ts"
+    "apzur": "./bin/apzur.ts",
+    "apz": "./bin/apzur.ts"
   },
   "scripts": {
-    "start": "bun run bin/forge.ts",
-    "dev": "bun run bin/forge.ts",
-    "start:node": "node bin/forge.ts",
+    "start": "bun run bin/apzur.ts",
+    "dev": "bun run bin/apzur.ts",
+    "start:node": "node bin/apzur.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "check": "tsc --noEmit && bun test"

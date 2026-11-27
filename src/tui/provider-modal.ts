@@ -93,7 +93,7 @@ export function renderProviderManagerModal(
       : `${STYLE.dim}Paste or type API key...${STYLE.reset}`;
     return {
       title: `Set API Key — ${state.submode.providerName}`,
-      subtitle: "Stored locally in ~/.forge/credentials.json (0600 permissions) and tested via /v1/models",
+      subtitle: "Stored locally in ~/.apzur/credentials.json (0600 permissions) and tested via /v1/models",
       lines: [
         "",
         `${STYLE.cyan}❯ API Key:${STYLE.reset} ${masked}${STYLE.cyan}▌${STYLE.reset}`,
@@ -257,7 +257,7 @@ export function renderProviderManagerModal(
     subtitle: `${tab1}   ${tab2}   ${STYLE.dim}(Tab to switch)${STYLE.reset}`,
     lines: [
       "",
-      `${STYLE.dim}When your active model hits HTTP 429/503, Forge automatically fails over in this order:${STYLE.reset}`,
+      `${STYLE.dim}When your active model hits HTTP 429/503, Apzur Code automatically fails over in this order:${STYLE.reset}`,
       "",
       ...chainLines,
       ...statusLine,

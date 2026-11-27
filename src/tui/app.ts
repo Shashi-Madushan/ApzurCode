@@ -161,7 +161,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   if (config.ignoredProjectSettings.length > 0) {
     blocks.push({
       kind: "system",
-      text: `Ignored project-level settings for safety: ${config.ignoredProjectSettings.join(", ")}. Set them in ~/.forge/settings.json to enable.`,
+      text: `Ignored project-level settings for safety: ${config.ignoredProjectSettings.join(", ")}. Set them in ~/.apzur/settings.json to enable.`,
     });
   }
 

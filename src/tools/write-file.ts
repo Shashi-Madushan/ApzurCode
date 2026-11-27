@@ -33,7 +33,7 @@ export const writeFileTool: ToolDefinition = {
     ctx.checkpoints.snapshotFile(ctx.sessionNodeId, fullPath);
     mkdirSync(dirname(fullPath), { recursive: true });
 
-    const tmpPath = `${fullPath}.forge-tmp-${process.pid}-${Date.now()}`;
+    const tmpPath = `${fullPath}.apzur-tmp-${process.pid}-${Date.now()}`;
     writeFileSync(tmpPath, content, "utf8");
     renameSync(tmpPath, fullPath);
     recordFileState(ctx, fullPath);

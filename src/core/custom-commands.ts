@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { getGlobalCommandsDir } from "../config/paths.ts";
+import { getGlobalCommandsDir, getProjectDir } from "../config/paths.ts";
 
 export function loadCustomCommands(workspaceRoot: string): Map<string, string> {
   const commands = new Map<string, string>();
-  for (const dir of [getGlobalCommandsDir(), join(resolve(workspaceRoot), ".forge", "commands")]) {
+  for (const dir of [getGlobalCommandsDir(), join(getProjectDir(workspaceRoot), "commands")]) {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir)) {
       if (!file.endsWith(".md")) continue;

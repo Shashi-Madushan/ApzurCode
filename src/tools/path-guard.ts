@@ -32,7 +32,7 @@ export function resolveWorkspacePath(ctx: GuardCtx, rawPath: string): GuardResul
   if (roots.some((root) => isInside(root, real))) return { ok: true, path: absolute };
   return {
     ok: false,
-    error: `Error: ${absolute} is outside the workspace (${ctx.workspaceRoot}). Add the directory to "allowedDirs" in .forge/settings.json to permit it.`,
+    error: `Error: ${absolute} is outside the workspace (${ctx.workspaceRoot}). Add the directory to "allowedDirs" in .apzur/settings.json to permit it.`,
   };
 }
 

@@ -37,7 +37,7 @@ Basis: audit of `src/providers/*` plus the freellmapi README and architecture do
 
 Its model: a self-hosted gateway (Express, SQLite, React dashboard) that exposes one OpenAI-compatible endpoint over about 87 free providers. Per request, a router picks one (provider, model, key) tuple.
 
-| freellmapi feature | Verdict for Forge |
+| freellmapi feature | Verdict for Apzur Code |
 |---|---|
 | Per-(provider, model, key) ledger with RPM/RPD/TPM/TPD, UTC-midnight day reset, persisted | **Take.** Fixes problems 1, 4, 7 |
 | In-flight leases so concurrent requests see each other's usage | **Take.** Fixes problem 10 |
@@ -49,12 +49,12 @@ Its model: a self-hosted gateway (Express, SQLite, React dashboard) that exposes
 | Tool-call rescue (plain-text tool calls become real ones) | **Take.** Fixes 11 and the `supportsTools=false` gap |
 | Unified models (same model on several providers, strict in-group failover) | **Take.** Best failover target for quality consistency |
 | Named chains/profiles (`auto:coding`) | **Take** |
-| Sticky sessions (30 min) plus a handoff note on mid-chat switch | **Take the stickiness. Handoff note unnecessary**: Forge sends the full history on every request |
+| Sticky sessions (30 min) plus a handoff note on mid-chat switch | **Take the stickiness. Handoff note unnecessary**: Apzur Code sends the full history on every request |
 | Thompson-sampling bandit, "best model per request" scoring | **Skip.** It optimizes quality per request, which is the opposite of cache stability. Too much machinery for one user |
-| Gateway server, dashboard, SQLite, encrypted DB, desktop apps, signed remote catalog | **Skip.** Forge is a CLI. Use a JSON catalog file plus optional later sync |
+| Gateway server, dashboard, SQLite, encrypted DB, desktop apps, signed remote catalog | **Skip.** Apzur Code is a CLI. Use a JSON catalog file plus optional later sync |
 | Fusion, image/audio/video endpoints, multi-client compatibility | **Skip** |
 
-Shortcut worth offering: freellmapi itself is OpenAI-compatible, so a `freellmapi` preset (base URL `http://localhost:3001/v1`, model `auto`) would work today with no code. It is a good escape hatch, but it hides routing from Forge: no cache-aware stickiness, no per-agent pins, no tool-schema control. The native router below is the main plan.
+Shortcut worth offering: freellmapi itself is OpenAI-compatible, so a `freellmapi` preset (base URL `http://localhost:3001/v1`, model `auto`) would work today with no code. It is a good escape hatch, but it hides routing from Apzur Code: no cache-aware stickiness, no per-agent pins, no tool-schema control. The native router below is the main plan.
 
 Terms-of-service note from their review: several free tiers restrict use (Cohere forbids personal use, NVIDIA NIM is evaluation-only, Gemini's terms narrowed in 2026), and many providers prohibit multiple accounts to multiply limits. The catalog should carry a `tosNote` field, and multi-key support should be documented as "your own keys, within each provider's terms".
 
@@ -80,7 +80,7 @@ Prompt cache lives per (provider, account, model) and only matches an identical 
 ### 3.2 Modules (all under `src/providers/`)
 
 ```
-catalog/        built-in provider+model data (JSON), user overrides in ~/.forge/catalog.json
+catalog/        built-in provider+model data (JSON), user overrides in ~/.apzur/catalog.json
 adapters/       openai-compat (existing), anthropic-native, gemini-native (later)
 normalize/      message normalizer, tool-schema sanitizer per dialect, tool-call rescue
 credentials     N keys per provider (env list or file), labels, per-key status
@@ -102,7 +102,7 @@ router.ts       executes attempts: time budget, hedge-abort, partial-output rese
 
 `family` is what makes unified groups: `gpt-oss-120b` on Groq, Cerebras and OpenRouter share a family and are the first failover targets for each other.
 
-**Ledger.** Sliding minute windows for RPM/TPM, UTC-day windows for RPD/TPD, plus account-wide pools. Estimates tokens before sending (the existing counter), reconciles after `usage`. Leases are taken before sending and released in `finally`, so parallel subagents do not overspend. Per-key concurrency cap from the catalog. State persists to `~/.forge/router-state.json` (debounced write, atomic rename); on load, expired windows are dropped. Response headers (`x-ratelimit-remaining-*`, `retry-after`) overwrite estimates with authoritative numbers.
+**Ledger.** Sliding minute windows for RPM/TPM, UTC-day windows for RPD/TPD, plus account-wide pools. Estimates tokens before sending (the existing counter), reconciles after `usage`. Leases are taken before sending and released in `finally`, so parallel subagents do not overspend. Per-key concurrency cap from the catalog. State persists to `~/.apzur/router-state.json` (debounced write, atomic rename); on load, expired windows are dropped. Response headers (`x-ratelimit-remaining-*`, `retry-after`) overwrite estimates with authoritative numbers.
 
 **Error classifier -> action.**
 
@@ -174,7 +174,7 @@ Verification: `tsc --noEmit` clean, `bun test` 100/100 (25 new router/ledger tes
 
 | Phase | Shipped |
 |---|---|
-| 0 | `rpd`/`tpd` enforced; cooldowns per (model, key) or per key; auth failures benched; `route_reset` discards partial output; candidates gated on context window and token limits; state persisted to `~/.forge/router-state.json` |
+| 0 | `rpd`/`tpd` enforced; cooldowns per (model, key) or per key; auth failures benched; `route_reset` discards partial output; candidates gated on context window and token limits; state persisted to `~/.apzur/router-state.json` |
 | 1 | Data catalog (`catalog.ts`, 16 providers, 24 models with tier/family/limits); multi-key via `KEY=a,b`; `providers.json` migration (new catalog providers merged in, builtin limits refreshed unless edited) |
 | 2 | `ledger.ts` (minute and UTC-day windows, account pools, leases, per-key concurrency cap, header-driven remaining counts, learned limits), `health.ts` (classifier), cooldown ladder with provenance |
 | 3 | `planner.ts` (pools `auto`, `auto:fast`, `auto:long`, custom pools; session/role pins; failover order; rebalance only at cache breaks or low headroom); explore subagents use `auto:fast` when the parent is on `auto`; cached-token hit rate per route |
@@ -200,4 +200,4 @@ Verification: `tsc --noEmit` clean, `bun test` 100/100 (25 new router/ledger tes
 
 The catalog now has 50 providers. From FreeLLMAPI's registry: its 28 OpenAI-compatible relays that we did not already have (disabled, flagged `community`, no models, with a third-party-prompts warning), and the providers it implements with custom adapters. Most of those turned out to be OpenAI-compatible with small quirks, so they are catalog entries plus adapter options: Cloudflare (`account_id:api_token` key, account URL, empty assistant content), Zhipu (bigmodel.cn), ModelScope, Pollinations, AI Horde (anonymous key, non-streaming JSON, `max_tokens` floor, usage estimated, 120s timeout, text tool protocol). Puter is the only genuinely different protocol and has its own adapter (`puter.ts`, NDJSON, wire-model map, text tool protocol). Google's native Gemini API was not added: the OpenAI-compatible Gemini endpoint already covers chat and tools.
 
-Caveats: the Puter adapter and the AI Horde, Cloudflare and ModelScope entries are tested only against mocked responses, never the live services. Model ids for those providers are best-effort. Provider limits and neuron metering for Cloudflare are not modeled; Forge relies on 429s there.
+Caveats: the Puter adapter and the AI Horde, Cloudflare and ModelScope entries are tested only against mocked responses, never the live services. Model ids for those providers are best-effort. Provider limits and neuron metering for Cloudflare are not modeled; Apzur Code relies on 429s there.

@@ -1,11 +1,36 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-function getForgeHome(): string {
-  return process.env.FORGE_HOME ? resolve(process.env.FORGE_HOME) : join(homedir(), ".forge");
+const PROJECT_DIR = ".apzur";
+const LEGACY_PROJECT_DIR = ".forge";
+let migrationChecked = false;
+
+function getAppHome(): string {
+  const override = process.env.APZUR_HOME || process.env.FORGE_HOME;
+  if (override) return resolve(override);
+  const home = join(homedir(), ".apzur");
+  if (!migrationChecked) {
+    migrationChecked = true;
+    const legacy = join(homedir(), ".forge");
+    if (!existsSync(home) && existsSync(legacy)) {
+      try {
+        cpSync(legacy, home, { recursive: true });
+      } catch {
+        return legacy;
+      }
+    }
+  }
+  return home;
+}
+
+export function getProjectDir(workspaceRoot: string): string {
+  const root = resolve(workspaceRoot);
+  const current = join(root, PROJECT_DIR);
+  const legacy = join(root, LEGACY_PROJECT_DIR);
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
 }
 
 function hashText(text: string): string {
@@ -62,44 +87,44 @@ function getProjectIdentity(workspaceRoot: string): ProjectIdentity {
 }
 
 export function getGlobalSettingsPath(): string {
-  return join(getForgeHome(), "settings.json");
+  return join(getAppHome(), "settings.json");
 }
 
 export function getProjectSettingsPath(workspaceRoot: string): string {
-  return join(resolve(workspaceRoot), ".forge", "settings.json");
+  return join(getProjectDir(workspaceRoot), "settings.json");
 }
 
 export function getSubagentLogsDir(): string {
-  return join(getForgeHome(), "subagent-logs");
+  return join(getAppHome(), "subagent-logs");
 }
 
 export function getGlobalProfilesDir(): string {
-  return join(getForgeHome(), "agents");
+  return join(getAppHome(), "agents");
 }
 
 export function getProjectProfilesDir(workspaceRoot: string): string {
-  return join(resolve(workspaceRoot), ".forge", "agents");
+  return join(getProjectDir(workspaceRoot), "agents");
 }
 
 export function getGlobalCommandsDir(): string {
-  return join(getForgeHome(), "commands");
+  return join(getAppHome(), "commands");
 }
 
 export function getProvidersConfigPath(): string {
-  return join(getForgeHome(), "providers.json");
+  return join(getAppHome(), "providers.json");
 }
 
 export function getCredentialsPath(): string {
-  return join(getForgeHome(), "credentials.json");
+  return join(getAppHome(), "credentials.json");
 }
 
 export function getGlobalAgentsMdPath(): string {
-  return join(getForgeHome(), "AGENTS.md");
+  return join(getAppHome(), "AGENTS.md");
 }
 
 export function getProjectMemoryPath(workspaceRoot: string): string {
   const id = getProjectIdentity(workspaceRoot);
-  const pathFor = (hash: string) => join(getForgeHome(), "projects", hash, "MEMORY.md");
+  const pathFor = (hash: string) => join(getAppHome(), "projects", hash, "MEMORY.md");
   const preferred = pathFor(id.remote ? hashText(`remote:${id.remote}`) : hashText(id.canonicalRoot));
   if (existsSync(preferred)) return preferred;
 
@@ -115,11 +140,11 @@ export function getProjectMemoryPath(workspaceRoot: string): string {
 }
 
 export function getSessionsDir(workspaceRoot: string): string {
-  return join(getForgeHome(), "sessions", getProjectHash(workspaceRoot));
+  return join(getAppHome(), "sessions", getProjectHash(workspaceRoot));
 }
 
 export function getCheckpointsDir(sessionId: string): string {
-  return join(getForgeHome(), "checkpoints", sessionId);
+  return join(getAppHome(), "checkpoints", sessionId);
 }
 
 export function ensureDir(dirPath: string): void {
@@ -127,5 +152,5 @@ export function ensureDir(dirPath: string): void {
 }
 
 export function getRouterStatePath(): string {
-  return join(getForgeHome(), "router-state.json");
+  return join(getAppHome(), "router-state.json");
 }

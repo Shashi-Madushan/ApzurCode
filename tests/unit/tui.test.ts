@@ -28,7 +28,7 @@ describe("TUI Keyparser", () => {
 });
 
 import { BRAND } from "../../src/config/branding.ts";
-import { renderBrandLogo, renderTopHeader } from "../../src/tui/header.ts";
+import { renderTopHeader, renderWordmark } from "../../src/tui/header.ts";
 
 describe("TUI Screen & Header Helpers", () => {
   test("measures visible width ignoring ANSI codes and wraps cleanly", () => {
@@ -40,10 +40,11 @@ describe("TUI Screen & Header Helpers", () => {
     expect(wrapped.every((l) => visibleWidth(l) <= 10)).toBe(true);
   });
 
-  test("renders 5-row brand pixel logo and 3-column header fitting wide, medium, and compact windows", () => {
-    const logo = renderBrandLogo(BRAND);
-    expect(logo.length).toBe(5);
-    expect(logo.every((row) => visibleWidth(row) === 10)).toBe(true);
+  test("renders the wordmark and a header that fits wide and compact windows", () => {
+    const wordmark = renderWordmark(BRAND);
+    expect(wordmark.length).toBe(5);
+    expect(visibleWidth(wordmark[0]!)).toBe(Math.max(...BRAND.wordmarkGrid.map((r) => r.length)));
+    expect(stripAnsi(wordmark[4]!)).toContain(BRAND.wordmarkCaption);
 
     const base = {
       brand: BRAND,
@@ -81,7 +82,7 @@ describe("PWD-Aware Suggestions & @Mentions", () => {
     try {
       mkdirSync(join(tmp, "src", "providers"), { recursive: true });
       writeFileSync(join(tmp, "src", "providers", "router.ts"), "export const retry = 3;\n", "utf8");
-      writeFileSync(join(tmp, "README.md"), "# Hello Forge\n", "utf8");
+      writeFileSync(join(tmp, "README.md"), "# Hello Apzur\n", "utf8");
 
       const index = new WorkspacePathIndex();
 

@@ -7,7 +7,7 @@ export function buildSystemPrompt(profile: AgentProfile, projectCtx: LoadedProje
   if (!profile.projectContext) return sections.join("\n\n");
 
   if (projectCtx.globalInstructions) {
-    sections.push(`# Global User Instructions (~/.forge/AGENTS.md)\n${projectCtx.globalInstructions}`);
+    sections.push(`# Global User Instructions (~/.apzur/AGENTS.md)\n${projectCtx.globalInstructions}`);
   }
   if (projectCtx.repoInstructions) {
     sections.push(`# Repository Instructions (${projectCtx.repoInstructionsPath})\n${projectCtx.repoInstructions}`);

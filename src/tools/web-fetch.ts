@@ -55,7 +55,7 @@ export const webFetchTool: ToolDefinition = {
     try {
       let res: Response | undefined;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        res = await fetch(current, { redirect: "manual", signal, headers: { "User-Agent": "forge-cli-agent" } });
+        res = await fetch(current, { redirect: "manual", signal, headers: { "User-Agent": "apzur-code" } });
         const location = res.headers.get("location");
         if (res.status >= 300 && res.status < 400 && location) {
           const next = checkUrl(new URL(location, current).toString());

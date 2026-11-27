@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.apzur/
 .forge/
 .env
 *.log

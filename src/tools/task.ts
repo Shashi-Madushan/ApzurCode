@@ -3,7 +3,7 @@ import type { ToolDefinition } from "./types.ts";
 export const taskTool: ToolDefinition = {
   name: "task",
   description:
-    "Delegate a self-contained sub-task to a fresh agent with its own context window and system prompt. subagent_type: 'explore' (read-only research, default), 'general' (can edit and run commands), or a custom profile from .forge/agents. The subagent cannot see this conversation, so the prompt must contain everything it needs. Only its final report returns. Several task calls in one response run in parallel.",
+    "Delegate a self-contained sub-task to a fresh agent with its own context window and system prompt. subagent_type: 'explore' (read-only research, default), 'general' (can edit and run commands), or a custom profile from .apzur/agents. The subagent cannot see this conversation, so the prompt must contain everything it needs. Only its final report returns. Several task calls in one response run in parallel.",
   mutating: false,
   parameters: {
     type: "object",

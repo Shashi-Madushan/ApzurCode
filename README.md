@@ -1,6 +1,13 @@
-# Forge CLI — Local-First Multi-Provider Coding Agent
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="Apzur Code" width="260">
+  </picture>
+</p>
 
-**Forge CLI** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
+# Apzur Code — Local-First Multi-Provider Coding Agent
+
+**Apzur Code** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
 
 ---
 
@@ -8,7 +15,7 @@
 
 ### Prerequisites
 - **Bun 1.1+** (recommended) or **Node.js 22.6+** (native TypeScript execution).
-- Zero `npm install` required — Forge uses only built-in runtime APIs (`fetch`, `node:fs`, `node:child_process`, `node:crypto`).
+- Zero `npm install` required — Apzur Code uses only built-in runtime APIs (`fetch`, `node:fs`, `node:child_process`, `node:crypto`).
 
 ### Configure a Provider & Launch
 Export any free-tier API key (or run a local server such as Ollama or LM Studio):
@@ -20,19 +27,19 @@ export GROQ_API_KEY="your-key"
 export OPENROUTER_API_KEY="your-key"
 
 # Launch the full-screen interactive TUI
-bun run bin/forge.ts
+bun run bin/apzur.ts
 # or with Node 22+:
-node bin/forge.ts
+node bin/apzur.ts
 ```
 
 You can also add custom OpenAI-compatible endpoints interactively inside the TUI using `/provider add`.
 
 ### CLI Flags & Headless Mode
 ```bash
-forge [options]
-forge -p "<prompt>" [--output-format text|json|stream-json]
-forge providers [list|refresh]
-forge router [status|probe [provider/model]|reset]
+apzur [options]
+apzur -p "<prompt>" [--output-format text|json|stream-json]
+apzur providers [list|refresh]
+apzur router [status|probe [provider/model]|reset]
 ```
 
 | Flag | Description |
@@ -51,7 +58,7 @@ forge router [status|probe [provider/model]|reset]
 
 ## 2. Architecture & How It Works
 
-Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent-loop.ts`) via a typed `EventBus` (`src/core/events.ts`).
+Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent-loop.ts`) via a typed `EventBus` (`src/core/events.ts`).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -94,7 +101,7 @@ Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`s
 
 ### PWD-Aware `@file` / `@folder` Mentions
 - Type `@` anywhere in the composer to fuzzy-search files and directories in your current working directory (updating dynamically if `bash` changes `cwd`).
-- Respects `.gitignore` (from both `cwd` and the git repo root) and optional `.forgeignore`, including directory rules, globs, and `!` negations.
+- Respects `.gitignore` (from both `cwd` and the git repo root) and optional `.apzurignore`, including directory rules, globs, and `!` negations.
 - Press `Tab` or `Enter` to insert the highlighted path; file contents or directory listings attach automatically on submit.
 
 ### Keyboard Shortcuts
@@ -108,7 +115,7 @@ Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`s
 | `Alt+Enter` / `Shift+Enter` | Insert a newline in the prompt composer |
 | `↑` / `↓` | Navigate suggestions/modals, or cycle prompt history when popup is closed |
 | `Ctrl+U` | Clear the input composer |
-| `Ctrl+C` | Abort active stream, or exit Forge when idle |
+| `Ctrl+C` | Abort active stream, or exit Apzur Code when idle |
 
 ### Slash Commands
 | Command | Purpose |
@@ -150,13 +157,13 @@ Forge separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`s
 - **`manual`:** Prompts via a floating modal (`←/→` + `Enter`, or `y`/`a`/`n`) before every mutating tool call.
 - **`accept-edits` (default):** Auto-approves `write_file`, `edit_file`, and `memory_write`; prompts for `bash` (unless allowed by rules).
 - **`auto`:** Auto-approves workspace edits and safe read-only shell commands; prompts for other shell commands.
-- **Checkpoints (`/rewind`):** Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.forge/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
+- **Checkpoints (`/rewind`):** Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.apzur/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
 
 ---
 
 ## 5. Multi-Provider Engine & Free-Tier Presets
 
-Forge connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ships with built-in presets in `src/providers/presets.ts`:
+Apzur Code connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ships with built-in presets in `src/providers/presets.ts`:
 
 | Preset ID | Endpoint Host & Path | Auth | Notes |
 | :--- | :--- | :--- | :--- |
@@ -171,11 +178,11 @@ Forge connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ship
 
 The full list is in `src/providers/catalog.ts`: 50 providers. Enabled by default (each needs a key): Gemini, Groq, Cerebras, OpenRouter, Mistral, NVIDIA NIM, GitHub Models, SambaNova, Ollama Cloud, Z.ai, Hugging Face and Cloudflare Workers AI (key as `account_id:api_token`). Disabled until you turn them on: Cohere, Zhipu (bigmodel.cn), ModelScope, Pollinations, AI Horde (anonymous, no streaming, prompts visible to volunteer workers), Puter (native protocol), a self-hosted FreeLLMAPI gateway, and 28 community relays imported from FreeLLMAPI's registry. Relays and the other disabled providers carry no models in `auto`: enable one, run `/provider test <id>` to discover models, then add the ones you trust with `/router pool <name> provider/model ...` or the model picker's favorite key. Adding a provider is a data entry: base URL, key env var, quirks, and models with tier, family and limits.
 
-- **Credentials:** Resolved from environment variables first, or saved in `~/.forge/credentials.json` (`0600`). Several keys per provider are supported: `GROQ_API_KEY=key1,key2`. Use your own keys and respect each provider's terms; catalog entries with restrictions carry a `tosNote`.
-- **Auto routing:** the default model is `auto`. Forge picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
-- **Limits:** a persistent ledger (`~/.forge/router-state.json`) tracks requests and tokens per model and key for the minute and the UTC day, learns real limits from provider headers and error bodies, and uses cooldowns that grow with repeated failures. Routes whose limits cannot fit the prompt are skipped without a request.
-- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `forge router probe` (or `/router probe`) tests each model.
-- **Visibility:** `/router` and `forge router status` show every route with state, remaining quota, cache hit rate and which route is serving. `forge router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
+- **Credentials:** Resolved from environment variables first, or saved in `~/.apzur/credentials.json` (`0600`). Several keys per provider are supported: `GROQ_API_KEY=key1,key2`. Use your own keys and respect each provider's terms; catalog entries with restrictions carry a `tosNote`.
+- **Auto routing:** the default model is `auto`. Apzur Code picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
+- **Limits:** a persistent ledger (`~/.apzur/router-state.json`) tracks requests and tokens per model and key for the minute and the UTC day, learns real limits from provider headers and error bodies, and uses cooldowns that grow with repeated failures. Routes whose limits cannot fit the prompt are skipped without a request.
+- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `apzur router probe` (or `/router probe`) tests each model.
+- **Visibility:** `/router` and `apzur router status` show every route with state, remaining quota, cache hit rate and which route is serving. `apzur router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
 
 ---
 
@@ -184,7 +191,7 @@ The full list is in `src/providers/catalog.ts`: 50 providers. Enabled by default
 ### Append-Only JSONL Session Tree
 Every turn, tool result, compaction block, and model switch is immediately appended to:
 ```text
-~/.forge/sessions/<sha256(workspaceRoot)>/<session-id>.jsonl
+~/.apzur/sessions/<sha256(workspaceRoot)>/<session-id>.jsonl
 ```
 Each line is an independent JSON object with `id` and `parentId`:
 - **Crash-safe:** A truncated trailing line after an unexpected terminal crash is safely ignored on reload.
@@ -193,9 +200,9 @@ Each line is an independent JSON object with `id` and `parentId`:
 
 ### Persistent Memory Loading Order
 At session start (and automatically after compaction), `loadProjectMemory` injects:
-1. **Global instructions:** `~/.forge/AGENTS.md` (capped by `limits.memory.maxGlobalInstructionsLines` / `Bytes`)
+1. **Global instructions:** `~/.apzur/AGENTS.md` (capped by `limits.memory.maxGlobalInstructionsLines` / `Bytes`)
 2. **Repository instructions:** Walks up from `cwd` to git root looking for `AGENTS.md`, `AGENT.md`, `agents.md`, `agent.md`, or `CLAUDE.md`
-3. **Auto-memory:** `~/.forge/projects/<project-hash>/MEMORY.md` (updated via `memory_write`, capped at 200 lines / 25 KB by default)
+3. **Auto-memory:** `~/.apzur/projects/<project-hash>/MEMORY.md` (updated via `memory_write`, capped at 200 lines / 25 KB by default)
 
 ---
 
@@ -227,10 +234,10 @@ effectiveWindow = contextWindow - min(maxOutputTokens, reservedOutputTokensCap, 
 Edit `BRAND` in `src/config/branding.ts` to customize the entire CLI and TUI from one place:
 - `commandName`, `displayName`, `version`, `welcomeMessage`
 - `accentRgb` (header title color)
-- `logoGrid` (10×10 pixel grid) and `logoPalette` (10-row RGB gradient)
+- `wordmarkGrid` (pixel grid for the startup logo) and `wordmarkCaption`
 
 ### Tune Any Limit (`src/config/limits.ts` or `settings.json`)
-All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits live in `src/config/limits.ts` (`DEFAULT_LIMITS`) and can be overridden in `~/.forge/settings.json` (global) or `.forge/settings.json` (per-project):
+All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits live in `src/config/limits.ts` (`DEFAULT_LIMITS`) and can be overridden in `~/.apzur/settings.json` (global) or `.apzur/settings.json` (per-project):
 
 ```json
 {
@@ -256,7 +263,7 @@ All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits l
 
 ```text
 cli-agent/
-├── bin/forge.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
+├── bin/apzur.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
 │   ├── core/                   # agent-loop.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
@@ -274,3 +281,11 @@ Run the test suite:
 ```bash
 bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 ```
+
+## Brand assets
+
+`assets/logo-dark.svg`, `assets/logo-light.svg` and `assets/icon.svg` hold the logo, its light-background version and the small icon. The terminal wordmark is a pixel grid in `src/config/branding.ts`.
+
+## Naming and migration
+
+Apzur Code is the product name; the commands are `apzur` and `apz`. Config lives in `~/.apzur` (override with `APZUR_HOME`). On first run an existing `~/.forge` folder is copied over, and `FORGE_HOME`, per-project `.forge/` and `.forgeignore` are still honoured as fallbacks.

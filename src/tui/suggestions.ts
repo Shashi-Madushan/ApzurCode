@@ -55,7 +55,7 @@ const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/init", description: "Create a starter AGENTS.md in the current directory" },
   { name: "/clear", description: "Start a fresh conversation session" },
   { name: "/help", description: "Show keyboard shortcuts and command reference" },
-  { name: "/exit", description: "Exit forge" },
+  { name: "/exit", description: "Exit Apzur Code" },
 ];
 
 export interface IndexedPath {

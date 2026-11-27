@@ -59,7 +59,7 @@ async function harness(
   globalThis.fetch = (async (_i: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as Body;
     const sys = body.messages[0]?.content ?? "";
-    return handler(body, !sys.startsWith("You are Forge"));
+    return handler(body, !sys.startsWith("You are Apzur Code"));
   }) as typeof fetch;
 
   const events = new EventBus();
@@ -131,7 +131,7 @@ describe("one Agent class, many profiles", () => {
       const body = seen[0]!;
       expect(body.messages[0]!.role).toBe("system");
       expect(body.messages[0]!.content).toContain("You are the reviewer persona.");
-      expect(body.messages[0]!.content).not.toContain("You are Forge");
+      expect(body.messages[0]!.content).not.toContain("You are Apzur Code");
       expect(body.messages[1]!.role).toBe("user");
       expect(body.messages[1]!.content).toContain("Review src/a.ts");
       expect(body.tools!.map((t) => t.function.name)).toEqual(["read_file"]);

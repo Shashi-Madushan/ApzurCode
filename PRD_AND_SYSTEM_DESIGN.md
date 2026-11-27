@@ -27,7 +27,7 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Loop** | Gather context → Act → Verify; `Esc` interrupt + queued steering | Dual built-in agents (`build` vs `plan` via `Tab`) + subagents | Minimalist loop; distinct steering vs follow-up queues; transactional tool batches | ReAct tool loop; interactive TUI + headless `-p` / `stream-json` | Single transparent loop with `build`/`plan` modes, `Esc` abort, and mid-turn steering queue |
 | **Session Storage** | Plaintext JSONL per directory (`~/.claude/projects/`), resume & fork | Local-first session store + optional local Hono HTTP/SSE server | **Append-only JSONL tree** (`id` + `parentId`) with `/tree` visual navigation | Checkpointing & session resume | **Append-only JSONL tree** (`id`/`parentId`) for crash safety and non-destructive branching |
-| **Persistent Memory** | `CLAUDE.md` / `AGENTS.md` + auto-loaded `MEMORY.md` (first 200 lines / 25KB) | `AGENTS.md` project instructions | File-based extensions & `AGENTS.md` | `GEMINI.md` context files | Project `AGENTS.md` + auto-loaded `~/.forge/projects/<hash>/MEMORY.md` (capped at 200 lines / 25KB) |
+| **Persistent Memory** | `CLAUDE.md` / `AGENTS.md` + auto-loaded `MEMORY.md` (first 200 lines / 25KB) | `AGENTS.md` project instructions | File-based extensions & `AGENTS.md` | `GEMINI.md` context files | Project `AGENTS.md` + auto-loaded `~/.apzur/projects/<hash>/MEMORY.md` (capped at 200 lines / 25KB) |
 | **Context Compaction** | Auto-compact near limit + `/compact [focus]` + thrashing error guard | Session compaction | Lossy `/compact` backed by recoverable JSONL tree | Token caching & context management | **3-Tier Pipeline**: deterministic structural pruning → structured anchored summary at 75% → git artifact reconciliation |
 | **Safety & Undo** | Pre-edit file snapshots (`/rewind`), 4 permission modes (`Manual`, `Accept edits`, `Plan`, `Auto`) | `plan` mode denies edits & asks before bash | Minimal core; security via container/extensions | Sandboxing & Trusted Folders | Pre-edit snapshots (`/rewind`) + 4 permission modes (`plan`, `manual`, `accept-edits`, `auto`) + allow/deny rules |
 | **Provider Layer** | Anthropic-only | Multi-provider + custom OpenAI-compatible endpoints | Modular `pi-ai` provider layer | Google OAuth / Gemini API / Vertex AI | **Native OpenAI-Compatible Core** + Anthropic adapter + free-tier preset registry & `429` failover |
@@ -85,9 +85,9 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
 - **FR-4.6 Memory Tool (`memory_write`):** Explicit tool allowing the agent to record durable project conventions, architecture decisions, and user preferences directly into `MEMORY.md` on write (rather than waiting for compaction).
 
 #### FR-5: Session Memory, Persistence & Branching
-- **FR-5.1 Append-Only JSONL Session Tree:** Every message, tool call, tool result, compaction event, and model-switch event is immediately appended to `~/.forge/sessions/<project-hash>/<session-id>.jsonl` with `id` and `parentId`.
+- **FR-5.1 Append-Only JSONL Session Tree:** Every message, tool call, tool result, compaction event, and model-switch event is immediately appended to `~/.apzur/sessions/<project-hash>/<session-id>.jsonl` with `id` and `parentId`.
 - **FR-5.2 Session Management:** Support `forge --continue` (resume most recent session for CWD), `forge --resume` (interactive picker), `/fork` (branch from current or earlier node into a new branch/session), and `/tree` (visual ASCII branch selector to jump back before a bad turn or compaction).
-- **FR-5.3 Cross-Session Project Context:** Automatically load `AGENTS.md` (and fallback to `CLAUDE.md` if present) from repository root + `~/.forge/AGENTS.md` global instructions + project `MEMORY.md` (capped at 200 lines or 25KB).
+- **FR-5.3 Cross-Session Project Context:** Automatically load `AGENTS.md` (and fallback to `CLAUDE.md` if present) from repository root + `~/.apzur/AGENTS.md` global instructions + project `MEMORY.md` (capped at 200 lines or 25KB).
 
 #### FR-6: Automatic Context Compaction
 - **FR-6.1 Live Token Accounting:** Track exact `prompt_tokens` / `completion_tokens` from provider responses; fall back to local token estimation (`~chars / 3.8` or BPE tokenizer) when a provider omits usage fields.
@@ -99,17 +99,17 @@ Before finalizing requirements, we analyzed leading open-source and commercial t
 
 #### FR-7: Safety, Permissions & Checkpointing
 - **FR-7.1 Permission Modes:** `plan` (read-only; blocks writes/edits/mutating bash), `manual` (prompts before every file write/edit and bash command), `accept-edits` (auto-approves file edits in project workspace; prompts for bash), `auto` (auto-approves workspace edits and safe read-only bash; prompts/blocks high-risk destructive shell commands).
-- **FR-7.2 Granular Rules:** Project and global `.forge/settings.json` allow/deny glob patterns (e.g., auto-allowing test runners and read-only git commands while denying destructive deletes or force pushes).
+- **FR-7.2 Granular Rules:** Project and global `.apzur/settings.json` allow/deny glob patterns (e.g., auto-allowing test runners and read-only git commands while denying destructive deletes or force pushes).
 - **FR-7.3 File Checkpoints & `/rewind`:** Before any `write_file` or `edit_file` modifies disk, store a content-addressed snapshot linked to the session node ID. `/rewind` restores modified files to any prior turn's snapshot cleanly.
 
 #### FR-8: Extensibility (Phase 2 / Optional in v1)
-- **FR-8.1 MCP Client Support:** Connect to local `stdio` Model Context Protocol servers configured in `.forge/mcp.json`, deferring full tool schemas until needed to avoid bloating context.
-- **FR-8.2 Custom Slash Commands:** Load reusable markdown prompt templates from `.forge/commands/*.md`.
+- **FR-8.1 MCP Client Support:** Connect to local `stdio` Model Context Protocol servers configured in `.apzur/mcp.json`, deferring full tool schemas until needed to avoid bloating context.
+- **FR-8.2 Custom Slash Commands:** Load reusable markdown prompt templates from `.apzur/commands/*.md`.
 
 ### 3.3 Non-Functional Requirements
 - **Startup Time:** Cold start to interactive prompt in `< 250ms` (using Bun or bundled ESM on Node 22+).
 - **Crash Safety:** Every turn/tool event flushed immediately via append-only JSONL writes; terminal crash loses at most the currently streaming token.
-- **Security:** API keys stored in environment variables or `~/.forge/credentials.json` with `0600` permissions; never logged to session JSONL or telemetry; path traversal outside workspace root requires explicit confirmation.
+- **Security:** API keys stored in environment variables or `~/.apzur/credentials.json` with `0600` permissions; never logged to session JSONL or telemetry; path traversal outside workspace root requires explicit confirmation.
 - **Portability:** Works natively on macOS and Linux (with WSL support on Windows); zero mandatory external databases or Docker dependencies.
 
 ### 3.4 Out of Scope (v1)
@@ -182,7 +182,7 @@ cli-agent/
 │   ├── config/
 │   │   ├── branding.ts               # Single source of truth for name, version, and pixel logo
 │   │   ├── credentials.ts            # Secure API key resolution ($ENV or 0600 credentials.json)
-│   │   ├── paths.ts                  # ~/.forge/ and .forge/ path resolution
+│   │   ├── paths.ts                  # ~/.apzur/ and .apzur/ path resolution
 │   │   └── settings.ts               # Merged global + project settings loader
 │   ├── core/
 │   │   ├── agent-loop.ts             # Turn state machine, steering queue, loop guard, overflow recovery
@@ -329,7 +329,7 @@ Free-tier providers frequently hit tight RPM/TPM limits (e.g., Groq's 8,000 TPM 
    - `400 Context Length Exceeded`: Trigger emergency Tier 2 compaction once and retry the same provider.
    - `401/403 Auth Error`: Surface actionable message (`/provider test <id>`) without retrying.
 
-#### Sample `~/.forge/providers.json`
+#### Sample `~/.apzur/providers.json`
 ```json
 {
   "defaultPrimary": { "providerId": "gemini", "modelId": "gemini-2.5-flash" },
@@ -412,7 +412,7 @@ All tools validate inputs via Zod and return structured `{ ok: boolean, output: 
 | `glob` | Read-only | `pattern`, `cwd?`, `limit?` (default 100) | Respects `.gitignore` + `.forgeignore`; sorts by mtime descending; caps output to prevent context flooding. |
 | `grep` | Read-only | `pattern`, `path?`, `glob?`, `case_insensitive?`, `limit?` (default 100) | Uses `rg --json` (or pure-TS fallback); returns `file:line:content` capped at 100 matches and 200 chars/line. |
 | `bash` | Mutating* | `command`, `timeout_ms?` (default 120000), `cwd?` | Persists `cwd` across calls via a lightweight sentinel (`pwd` capture); streams stdout/stderr to TUI; caps tool return at **16KB** using **head (4KB) + tail (12KB)** truncation so stack traces at the end are preserved; terminates child process group cleanly on timeout or `Esc`. |
-| `memory_write` | Mutating | `section`, `content` | Appends or updates durable project facts in `~/.forge/projects/<hash>/MEMORY.md` immediately upon discovery. |
+| `memory_write` | Mutating | `section`, `content` | Appends or updates durable project facts in `~/.apzur/projects/<hash>/MEMORY.md` immediately upon discovery. |
 
 *\*Note:* In `auto` permission mode, a lightweight read-only command allowlist (`ls`, `cat`, `git status`, `git diff`, `git log`, `pwd`, `rg`, `which`) can run without prompting, while all other shell commands follow the active permission policy.
 
@@ -447,9 +447,9 @@ export interface SessionEntry {
 - **Active Path Reconstruction:** Maintain a `leafId` pointer. To reconstruct the active LLM conversation, walk `leafId → parentId → ... → root`, stopping at the most recent `compaction` node (using its structured summary + all subsequent nodes after it).
 - **Non-Destructive Recovery:** Because every pre-compaction and pre-branch node stays in the append-only `.jsonl` file, `/tree` lets the user jump back to *any* historical node—even before a lossy compaction—and branch a new attempt without losing work.
 - **Persistent Memory Loading Order (at session start):**
-  1. Global instructions: `~/.forge/AGENTS.md` (if exists)
+  1. Global instructions: `~/.apzur/AGENTS.md` (if exists)
   2. Repository instructions: `<repo-root>/AGENTS.md` (fallback: `CLAUDE.md`)
-  3. Auto-memory: `~/.forge/projects/<sha256(repo-root)>/MEMORY.md` (first 200 lines or 25KB)
+  3. Auto-memory: `~/.apzur/projects/<sha256(repo-root)>/MEMORY.md` (first 200 lines or 25KB)
 
 ---
 
@@ -494,14 +494,14 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 
 - **Evaluation Order:** `Explicit Deny Rule` → `Explicit Allow Rule` → `Active Permission Mode` (`plan`, `manual`, `accept-edits`, `auto`) → `Interactive User Prompt`.
 - **Interactive Prompt Options:** `[y] Allow once` | `[a] Always allow for this session` | `[n] Deny (tell agent why)`.
-- **Checkpointing:** Before `write_file` or `edit_file` mutates a file, copy the pre-edit bytes to `~/.forge/checkpoints/<session-id>/<entry-id>/<sha256>` with a manifest mapping original path + existence flag (so newly created files can be cleanly deleted on `/rewind`).
+- **Checkpointing:** Before `write_file` or `edit_file` mutates a file, copy the pre-edit bytes to `~/.apzur/checkpoints/<session-id>/<entry-id>/<sha256>` with a manifest mapping original path + existence flag (so newly created files can be cleanly deleted on `/rewind`).
 
 ---
 
 ### 5.8 Implemented Terminal UI (3-Column Header, PWD Mentions & Session Manager)
 
 ```text
-  ████████   Forge CLI 0.2.0              │  Model:   Gemini 2.5 Flash-Lite (gemini · Free)
+  ████████   Apzur Code 0.2.0              │  Model:   Gemini 2.5 Flash-Lite (gemini · Free)
  ████████    ~/Projects/cli-agent (main)  │  Mode:    ● Accept Edits
  ███         Session: sess_mwsk4no        │  Context: ━━━━━━━━── 173/1.0M (0%)
  ███████     Ready:   3 providers         │  Compact: groq/qwen3.8-27b (auto @ 75%)
@@ -527,7 +527,7 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 
 ## 6. Configuration & Data Schemas
 
-### `.forge/settings.json` (Project or Global)
+### `.apzur/settings.json` (Project or Global)
 ```json
 {
   "permissionMode": "accept-edits",
@@ -572,14 +572,14 @@ preserveRecent    = effectiveWindow * 0.15   // Keep last N turns verbatim (min 
 
 | Phase | Milestone | Status | Key Deliverables |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | **Project Scaffold & Branding** | **Done** | `package.json`, `tsconfig.json`, `bin/forge.ts`, `src/config/{branding,paths,settings,credentials}.ts` |
+| **Phase 0** | **Project Scaffold & Branding** | **Done** | `package.json`, `tsconfig.json`, `bin/apzur.ts`, `src/config/{branding,paths,settings,credentials}.ts` |
 | **Phase 1** | **OpenAI-Compat Engine & Core Loop** | **Done** | `sse-parser.ts`, `openai-compat.ts`, `agent-loop.ts`, `prompt-builder.ts`, `headless.ts` |
 | **Phase 2** | **Core Tool Suite & Safety** | **Done** | `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `bash`, `memory_write`, `permissions.ts`, `checkpoints.ts` (`/rewind`) |
 | **Phase 3** | **Session Tree, History Manager & Memory** | **Done** | Append-only JSONL `store.ts` (with multi-delete), `tree.ts` (`/tree`, `/fork`, `/sessions`), `AGENTS.md` + `MEMORY.md` |
 | **Phase 4** | **Automatic 3-Tier Context Compaction** | **Done** | `token-counter.ts`, Tier 1 `pruner.ts`, Tier 2 `compactor.ts`, Tier 3 git reconciliation, `/compact`, thrashing guard |
 | **Phase 5** | **Provider Manager, Free-Tier Router & `/model`** | **Done** | `presets.ts`, `registry.ts` (`/v1/models`), `rate-limiter.ts`, `router.ts` (`429` failover), `/provider add`, `/model` fuzzy modal |
 | **Phase 6** | **Full-Screen TUI, PWD Mentions & Headless Mode** | **Done** | Zero-dependency ANSI TUI (`app.ts`, 3-column `header.ts`, `screen.ts`, `keyparser.ts`, PWD `@mentions`, `modals.ts`), `-p` / `stream-json` |
-| **Phase 7** | **Optional Extensions (Future)** | **Planned** | Local `stdio` MCP client bridge (`.forge/mcp.json`) and custom markdown slash commands (`.forge/commands/*.md`) |
+| **Phase 7** | **Optional Extensions (Future)** | **Planned** | Local `stdio` MCP client bridge (`.apzur/mcp.json`) and custom markdown slash commands (`.apzur/commands/*.md`) |
 
 ---
 
