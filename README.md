@@ -166,7 +166,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 - **`manual`:** Prompts via a floating modal (`←/→` + `Enter`, or `y`/`a`/`n`) before every mutating tool call.
 - **`accept-edits` (default):** Auto-approves `write_file`, `edit_file`, and `memory_write`; prompts for `bash` (unless allowed by rules).
 - **`auto`:** Auto-approves workspace edits and safe read-only shell commands; prompts for other shell commands.
-- **Checkpoints (`/rewind`):** Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.apzur/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
+- **Checkpoints (`/rewind`):** In a git repo, files changed by `bash` (edited, deleted or newly created) are also restored or removed. Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.apzur/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
 
 ---
 

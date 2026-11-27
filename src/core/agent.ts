@@ -95,6 +95,7 @@ export class Agent {
   private context: ContextManager;
   private pendingNotes: string[] = [];
   private loopDetector = new LoopDetector();
+  private childTokens = 0;
   private systemPrompt: string;
   private cwd: string;
   private activeModelRef: ProviderModelRef;
@@ -193,6 +194,7 @@ export class Agent {
 
   addTokens(n: number): void {
     this.totalSessionTokens += n;
+    this.childTokens += n;
   }
 
   resetContextMetrics(): void {
@@ -464,14 +466,15 @@ export class Agent {
     let identicalErrorStreak = 0;
     let emptyRetries = 0;
     let turnTokens = 0;
+    this.childTokens = 0;
     let stopHookRan = false;
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
     try {
       while (steps < maxSteps) {
-        if (tokenBudget > 0 && turnTokens >= tokenBudget) {
-          events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens}/${tokenBudget}). Send another message to continue.` });
+        if (tokenBudget > 0 && turnTokens + this.childTokens >= tokenBudget) {
+          events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens + this.childTokens}/${tokenBudget}). Send another message to continue.` });
           break;
         }
         if (controller.signal.aborted) {

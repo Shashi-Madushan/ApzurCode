@@ -104,3 +104,16 @@ describe("subagents over HTTP", () => {
     expect(JSON.stringify(childReq!.messages)).not.toContain("delegate");
   });
 });
+
+describe("turn token budget", () => {
+  test("stops the turn once model and subagent tokens reach the budget", async () => {
+    world = createWorld({
+      script: () => ({ toolCalls: [{ name: "list_dir", args: { path: "." } }], usage: { prompt: 900, completion: 100 } }),
+      configure: (c) => (c.limits.agent.maxTokensPerTurn = 2500),
+    });
+    const res = await world.agent.runTurn("spin");
+    expect(res.steps).toBe(3);
+    expect(world.provider.requests).toHaveLength(3);
+    expect(world.eventLog).toContain("warning");
+  });
+});
