@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendAudit } from "./audit.ts";
+import { loadOverride } from "./overrides.ts";
 import { loadState, newState, nextTask, saveState, setUnits, statusOf, taskOf, type AidlcState, type AidlcTask } from "./state.ts";
 import { DOCS_DIR, QUESTION_FORMAT, STAGES, questionsFile, stageById } from "./stages.ts";
 
@@ -106,11 +107,11 @@ export function shouldRun(root: string, task: AidlcTask, state?: AidlcState): Ro
   return routingFor(root, task) ?? { run: !stage.skipByDefault, reason: "no routing decision recorded" };
 }
 
-export function stepsOf(task: AidlcTask): AidlcStep[] {
+export function stepsOf(task: AidlcTask, root?: string): AidlcStep[] {
   const { stage, unit } = task;
   const label = taskLabel(task);
   const planFile = stage.plan ? withUnit(stage.plan.output, unit) : undefined;
-  const mainPrompt = withUnit(stage.prompt, unit);
+  const mainPrompt = withUnit([(root && loadOverride(root, stage.id)) || stage.prompt, stage.routing].filter(Boolean).join("\n"), unit);
   const main: AidlcStep = {
     part: "main",
     label,
@@ -126,7 +127,7 @@ export function stepsOf(task: AidlcTask): AidlcStep[] {
     label: `${label}: plan`,
     output: planFile,
     questions: planFile,
-    prompt: `Part 1, planning. Do not generate the final artifacts yet.\n${withUnit(stage.plan.prompt, unit)}\nEmbed the questions in the plan file itself using the question format below, and use a [ ] checkbox for every plan step.`,
+    prompt: `Part 1, planning. Do not generate the final artifacts yet.\n${withUnit((root && loadOverride(root, `${stage.id}.plan`)) || stage.plan.prompt, unit)}\nEmbed the questions in the plan file itself using the question format below, and use a [ ] checkbox for every plan step.`,
     gate: true,
   };
   return [plan, main];
@@ -134,7 +135,7 @@ export function stepsOf(task: AidlcTask): AidlcStep[] {
 
 export function buildStagePrompt(task: AidlcTask, state: AidlcState, extra?: string, step?: AidlcStep, root?: string): string {
   const { stage, unit } = task;
-  const current = step ?? stepsOf(task).at(-1)!;
+  const current = step ?? stepsOf(task, root).at(-1)!;
   const known = stage.inputs
     .map((id) => stageById(id))
     .filter((s): s is NonNullable<typeof s> => !!s)
@@ -242,7 +243,7 @@ async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step
 }
 
 async function runTask(host: AidlcHost, task: AidlcTask, state: AidlcState): Promise<"done" | "aborted"> {
-  for (const step of stepsOf(task)) {
+  for (const step of stepsOf(task, host.root)) {
     if (step.part === "plan" && statusOf(state, task) === "planned") continue;
     if ((await runStep(host, task, state, step)) === "aborted") return "aborted";
     if (step.part === "plan") {

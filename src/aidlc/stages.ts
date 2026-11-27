@@ -19,6 +19,7 @@ export interface AidlcStage {
   perUnit?: boolean;
   requires?: string;
   rules?: string;
+  routing?: string;
   writesCode?: boolean;
 }
 
@@ -40,8 +41,8 @@ export const STAGES: AidlcStage[] = [
     output: `${INCEPTION}/workspace-detection.md`,
     inputs: [],
     prompt: `Scan the workspace with list_dir, glob and read_file. Decide whether it is greenfield (no source code) or brownfield (existing code). Record the project type, languages, build and test commands, and the main directories.
-${ROUTING} for reverse-engineering: run only for brownfield code with no ${INCEPTION}/reverse-engineering/ folder yet.
 Write the findings to the output file. Keep it under 40 lines.`,
+    routing: `${ROUTING} for reverse-engineering: run only for brownfield code with no ${INCEPTION}/reverse-engineering/ folder yet.`,
   },
   {
     id: "reverse-engineering",
@@ -65,8 +66,8 @@ Cite real file paths. Do not invent components.`,
     inputs: ["workspace-detection", "reverse-engineering"],
     prompt: `Analyse the request and choose a depth: minimal (simple and clear), standard, or comprehensive (complex or risky). State the depth and why.
 If anything that changes the design is unclear, write questions to the questions file and stop; otherwise skip the questions.
-Then write the requirements document: intent, functional requirements, non-functional requirements, constraints, out of scope, and assumptions. Number each requirement so later stages can trace to it.
-${ROUTING} for user-stories. Run it for new user-facing features, changed user workflows, several user types, customer-facing APIs, or ambiguous or complex business rules; when in doubt, run it. Skip it for pure refactoring, isolated bug fixes, infrastructure-only work, developer tooling and documentation-only changes.`,
+Then write the requirements document: intent, functional requirements, non-functional requirements, constraints, out of scope, and assumptions. Number each requirement so later stages can trace to it.`,
+    routing: `${ROUTING} for user-stories. Run it for new user-facing features, changed user workflows, several user types, customer-facing APIs, or ambiguous or complex business rules; when in doubt, run it. Skip it for pure refactoring, isolated bug fixes, infrastructure-only work, developer tooling and documentation-only changes.`,
   },
   {
     id: "user-stories",
@@ -93,8 +94,8 @@ Each story has an id (US-1, US-2, ...), "As a <persona> I want <goal> so that <b
     output: `${INCEPTION}/workflow-plan.md`,
     inputs: ["workspace-detection", "reverse-engineering", "requirements-analysis", "user-stories"],
     prompt: `Plan how the rest of the work will be done, with a depth (minimal, standard, comprehensive) for each stage that runs.
-${ROUTING} for each of: application-design (new components or services, or business rules that need defining), units-generation (the system needs splitting into several units of work), functional-design (new data models or complex business logic), nfr-requirements (performance, security or scalability needs, or a tech stack still to choose), nfr-design, infrastructure-design (new infrastructure or deployment), code-generation, build-and-test. The construction stages run once per unit; to treat one unit differently write \`- <stage-id>@<unit-name>: run|skip — <reason>\`.
 Break the work into units (one unit if the change is small), with the build order and the risks. Keep it under 60 lines. The user can override your choices at the approval step.`,
+    routing: `${ROUTING} for each of: application-design (new components or services, or business rules that need defining), units-generation (the system needs splitting into several units of work), functional-design (new data models or complex business logic), nfr-requirements (performance, security or scalability needs, or a tech stack still to choose), nfr-design, infrastructure-design (new infrastructure or deployment), code-generation, build-and-test. The construction stages run once per unit; to treat one unit differently write \`- <stage-id>@<unit-name>: run|skip — <reason>\`.`,
   },
   {
     id: "application-design",
