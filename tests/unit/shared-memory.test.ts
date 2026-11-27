@@ -41,12 +41,12 @@ describe("SharedMemory", () => {
     shared.set("a", "1", "main");
     shared.set("b", "2", "main");
     shared.set("c", "3", "main");
-    shared.set("d", "4", "main"); // evicts the oldest ("long")
+    shared.set("d", "4", "main"); // maxSharedEntries=3 evicts "long" then "a"
     expect(shared.get("long")).toBeUndefined();
-    expect(shared.list().map((e) => e.key)).toEqual(["a", "b", "c", "d"]);
+    expect(shared.list().map((e) => e.key)).toEqual(["b", "c", "d"]);
 
-    expect(shared.delete("a", "main")).toBe(true);
-    expect(shared.delete("a", "main")).toBe(false);
+    expect(shared.delete("b", "main")).toBe(true);
+    expect(shared.delete("b", "main")).toBe(false);
   });
 
   test("changesSince skips own writes and collapses keys to their latest version", () => {
@@ -55,7 +55,7 @@ describe("SharedMemory", () => {
     shared.set("finding", "v2", "main");
     shared.set("other", "x", "explore-1");
     const toChild = shared.changesSince("explore-1", 0);
-    expect(toChild.map((e) => `${e.key}=${e.value}`)).toEqual(["finding=v2", "other=x"]);
+    expect(toChild.map((e) => `${e.key}=${e.value}`)).toEqual(["finding=v2"]);
     const toParent = shared.changesSince("main", 0);
     expect(toParent.map((e) => e.key)).toEqual(["other"]);
     // after catching up, nothing new

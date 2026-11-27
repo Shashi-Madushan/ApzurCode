@@ -181,11 +181,27 @@ export class SessionStore {
   static pruneOlderThan(workspaceRoot: string, days: number, keepNewest = 10): string[] {
     if (days <= 0) return [];
     const cutoff = Date.now() - days * 86_400_000;
-    const stale = SessionStore.listSessions(workspaceRoot)
+    const all = SessionStore.listSessions(workspaceRoot);
+    const stale = all
       .slice(keepNewest)
       .filter((s) => s.updatedAt < cutoff)
       .map((s) => s.sessionId);
-    return SessionStore.deleteSessions(workspaceRoot, stale).deleted;
+    const deleted = SessionStore.deleteSessions(workspaceRoot, stale).deleted;
+
+    const logsRoot = getSubagentLogsDir();
+    if (existsSync(logsRoot)) {
+      const activeIds = new Set(all.map((s) => s.sessionId).filter((id) => !deleted.includes(id)));
+      for (const entry of readdirSync(logsRoot)) {
+        if (activeIds.has(entry)) continue;
+        const full = join(logsRoot, entry);
+        try {
+          if (statSync(full).mtimeMs < cutoff) rmSync(full, { recursive: true, force: true });
+        } catch {
+          continue;
+        }
+      }
+    }
+    return deleted;
   }
 
   static deleteSessions(

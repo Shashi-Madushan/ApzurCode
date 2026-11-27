@@ -170,6 +170,11 @@ export class Agent {
     this.memoryStale = false;
   }
 
+  markMemoryStale(): void {
+    this.memoryStale = true;
+    this.options.parent?.markMemoryStale();
+  }
+
   get sharedMemory(): SharedMemory {
     return this.deps.shared!;
   }
@@ -362,16 +367,14 @@ export class Agent {
       signal
     );
     if (!perm.allowed) return perm.reason ?? "memory consolidation was denied";
-    for (const note of notes) {
-      try {
-        await updateMemory("project", this.deps.config.workspaceRoot, this.deps.config.limits.memory, {
-          kind: "append",
-          section: "Consolidated",
-          notes: [note],
-        });
-      } catch {
-        return "the memory file could not be written";
-      }
+    try {
+      await updateMemory("project", this.deps.config.workspaceRoot, this.deps.config.limits.memory, {
+        kind: "append",
+        section: "Consolidated",
+        notes,
+      });
+    } catch {
+      return "the memory file could not be written";
     }
     return null;
   }
@@ -617,7 +620,7 @@ export class Agent {
             this.deps.permissions
           );
 
-          if (tc.name === "memory_write" && result.ok) this.memoryStale = true;
+          if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -729,6 +732,10 @@ export class Agent {
       if (!res.compacted) throw err;
       this.afterCompaction();
       const compacted: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...reconstructActiveMessages(store)];
+      if (this.pendingNotes.length > 0) {
+        compacted.push({ role: "user", content: this.pendingNotes.join("\n") });
+        this.pendingNotes = [];
+      }
       return this.streamWithOverflowRecovery(compacted, modelSpec, signal, toolsEnabled, toolTokens, true);
     }
   }

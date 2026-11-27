@@ -215,32 +215,44 @@ export class ContextCompactor {
     }
 
     const verifiedBlock = buildVerifiedWorkspaceBlock(config.workspaceRoot, checkpoints);
+    const joinSummary = (body: string) => (body ? (verifiedBlock ? `${body}\n\n${verifiedBlock}` : body) : verifiedBlock);
+    const countPostTokens = (summary: string) =>
+      estimateConversationTokens(
+        systemPrompt,
+        [{ role: "user", content: `[Session Compaction Summary]\n\n${summary}` }, ...preserved],
+        toolTokens
+      );
+
+    if (!summaryText.trim()) {
+      this.events.emit({ type: "compaction_end", preTokens, postTokens: preTokens, summary: "" });
+      return { compacted: false, message: "Compaction did not reduce the context; history left unchanged." };
+    }
+
+    // Check whether compaction can shrink context before persisting durable notes.
+    const extracted = params.consolidate ? extractDurableNotes(summaryText) : { notes: [], text: summaryText };
+    const optimisticSummary = joinSummary(extracted.notes.length > 0 ? extracted.text : summaryText);
+    if (countPostTokens(optimisticSummary) >= preTokens) {
+      this.events.emit({ type: "compaction_end", preTokens, postTokens: preTokens, summary: "" });
+      return { compacted: false, message: "Compaction did not reduce the context; history left unchanged." };
+    }
 
     // Pull the durable notes out and persist them. When consolidation is off or the
     // user declines, the section stays in the summary so nothing is silently lost.
     let workingSummary = summaryText;
     let consolidationNote = "";
-    if (params.consolidate) {
-      const { notes, text } = extractDurableNotes(summaryText);
-      if (notes.length > 0) {
-        const skipReason = await params.consolidate(notes);
-        if (skipReason === null) {
-          workingSummary = text;
-          consolidationNote = `Promoted ${notes.length} durable note(s) from the summary to project memory.`;
-        } else {
-          consolidationNote = `Memory consolidation skipped: ${skipReason}.`;
-        }
+    if (params.consolidate && extracted.notes.length > 0) {
+      const skipReason = await params.consolidate(extracted.notes);
+      if (skipReason === null) {
+        workingSummary = extracted.text;
+        consolidationNote = `Promoted ${extracted.notes.length} durable note(s) from the summary to project memory.`;
+      } else {
+        consolidationNote = `Memory consolidation skipped: ${skipReason}.`;
       }
     }
-    const fullSummary = workingSummary ? (verifiedBlock ? `${workingSummary}\n\n${verifiedBlock}` : workingSummary) : verifiedBlock;
+    const fullSummary = joinSummary(workingSummary);
+    const postTokens = countPostTokens(fullSummary);
 
-    const postTokens = estimateConversationTokens(
-      systemPrompt,
-      [{ role: "user", content: `[Session Compaction Summary]\n\n${fullSummary}` }, ...preserved],
-      toolTokens
-    );
-
-    if (!summaryText.trim() || postTokens >= preTokens) {
+    if (postTokens >= preTokens) {
       this.events.emit({ type: "compaction_end", preTokens, postTokens: preTokens, summary: "" });
       return { compacted: false, message: "Compaction did not reduce the context; history left unchanged." };
     }

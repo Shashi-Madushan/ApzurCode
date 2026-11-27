@@ -48,7 +48,7 @@ describe("orphaned tool-call repair", () => {
       expect(tools).toHaveLength(1);
       expect(tools[0]!.content).toBe("contents");
       expect(tools[0]!.metadata?.repairedOrphan).toBeUndefined();
-      expect(messages[3]!.toolCallId).toBe("t1");
+      expect(messages[2]!.toolCallId).toBe("t1");
       expect(node.id).toBeTruthy();
     }));
 

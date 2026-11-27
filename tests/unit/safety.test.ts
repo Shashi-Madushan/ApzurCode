@@ -164,9 +164,12 @@ describe("permission engine", () => {
     // Default-mode allow rules must not become a secret-read primitive (S1):
     for (const cmd of [
       "git diff --no-index ~/.ssh/id_rsa /dev/null",
+      "git diff --no-index \"~/.ssh/id_rsa\" /dev/null",
       "git diff --no-index .env /dev/null",
+      "git diff --no-index '.env' /dev/null",
       "ls -la ~/.ssh",
       "cat .env",
+      "cat \".env.local\"",
       "git diff HEAD -- id_rsa",
     ]) {
       expect(evaluate(engine, cmd)).toBe("prompt");

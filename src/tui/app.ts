@@ -8,6 +8,7 @@ import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
 import { ProviderRegistry } from "../providers/registry.ts";
 import { ModelRouter } from "../providers/router.ts";
 import type { ModelSpec } from "../providers/types.ts";
+import { SharedMemory } from "../memory/shared-memory.ts";
 import { loadProjectMemory } from "../session/project-memory.ts";
 import { SessionStore } from "../session/store.ts";
 import { renderSessionTree } from "../session/tree.ts";
@@ -76,6 +77,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
   let store = resolveInitialSession();
   let checkpoints = new CheckpointManager(store.sessionId);
+  let shared = new SharedMemory(store, config.limits.memory);
 
   let activeModal: ActiveModal | null = null;
   let blocks: ChatBlock[] = [
@@ -151,7 +153,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     });
 
   const makeAgent = (ref?: ProviderModelRef): Agent =>
-    new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, askUser }, ref);
+    new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, shared, askUser }, ref);
 
   let agent = makeAgent(initialRef);
   const subagentBlocks: SubagentTracker = new Map();
@@ -365,12 +367,14 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     forkSession: () => {
       store = store.forkToNewSession(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
+      shared = new SharedMemory(store, config.limits.memory);
       agent = makeAgent(agent.getActiveModelRef());
       blocks.push({ kind: "system", text: `Forked into new session: ${store.sessionId}` });
     },
     clearSession: () => {
       store = new SessionStore(opts.workspaceRoot);
       checkpoints = new CheckpointManager(store.sessionId);
+      shared = new SharedMemory(store, config.limits.memory);
       agent = makeAgent(agent.getActiveModelRef());
       blocks = [{ kind: "system", text: `Started fresh session ${store.sessionId}.` }];
       scrollOffset = 0;
@@ -587,6 +591,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             if (res.deleted.includes(store.sessionId)) {
               store = new SessionStore(opts.workspaceRoot);
               checkpoints = new CheckpointManager(store.sessionId);
+              shared = new SharedMemory(store, config.limits.memory);
               agent = makeAgent(agent.getActiveModelRef());
               blocks = [{ kind: "system", text: `Active session deleted. Started fresh session ${store.sessionId}.` }];
             } else if (res.deleted.length > 0) {
@@ -635,6 +640,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           if (picked) {
             store = new SessionStore(opts.workspaceRoot, picked.sessionId);
             checkpoints = new CheckpointManager(store.sessionId);
+            shared = new SharedMemory(store, config.limits.memory);
             agent = makeAgent(agent.getActiveModelRef());
             blocks = replaySessionBlocks(store);
             scrollOffset = 0;

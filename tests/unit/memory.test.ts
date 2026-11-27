@@ -64,6 +64,32 @@ describe("file lock", () => {
     writeFileSync(`${path}.lock`, `${process.pid} ${Date.now()}`, "utf8"); // held by this process
     await expect(withFileLock(path, () => "ran", { timeoutMs: 120 })).rejects.toBeInstanceOf(LockTimeoutError);
   });
+
+  test("serialises concurrent read-modify-write across two processes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "forge-lock-proc-"));
+    const target = join(root, "count.txt");
+    writeFileSync(target, "0", "utf8");
+    const lockModule = join(import.meta.dir, "../../src/memory/file-lock.ts");
+    const script = `
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { withFileLock } from ${JSON.stringify(lockModule)};
+      for (let i = 0; i < 4; i++) {
+        await withFileLock(${JSON.stringify(target)}, async () => {
+          const n = Number(readFileSync(${JSON.stringify(target)}, "utf8"));
+          await new Promise((r) => setTimeout(r, 10));
+          writeFileSync(${JSON.stringify(target)}, String(n + 1), "utf8");
+        });
+      }
+    `;
+    try {
+      const run = () => Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" }).exited;
+      const codes = await Promise.all([run(), run()]);
+      expect(codes).toEqual([0, 0]);
+      expect(readFileSync(target, "utf8")).toBe("8");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("memory document", () => {
@@ -94,7 +120,7 @@ describe("memory document", () => {
     expect(replaceNote(doc, "Arch", "queue is redis", ["queue is NATS"])).toBe("ok");
     expect(serializeMemoryDoc(doc)).toContain("- queue is NATS");
     expect(replaceNote(doc, "Arch", "in-process", ["cache is redis-backed"])).toBe("ok");
-    expect(replaceNote(doc, "Arch", "cache", ["x"])).toBe("ambiguous");
+    expect(replaceNote(doc, "Arch", "is", ["x"])).toBe("ambiguous");
     expect(replaceNote(doc, "Arch", "missing note", ["x"])).toBe("not_found");
     expect(replaceNote(doc, "Arch", "queue is NATS", [])).toBe("ok");
     expect(serializeMemoryDoc(doc)).not.toContain("queue is NATS");
@@ -104,19 +130,21 @@ describe("memory document", () => {
     const doc = parseMemoryDoc("# Project Memory\n");
     appendNotes(doc, "Architecture", ["core fact A", "core fact B"]);
     appendNotes(doc, "Scratch", ["tmp 1", "tmp 2", "tmp 3"]);
-    // Force the cap by shrinking it far below the current size.
+    // Force the cap so Scratch shrinks while Architecture survives whole.
     const before = serializeMemoryDoc(doc);
-    enforceMemoryCap(doc, 5, 100_000);
+    enforceMemoryCap(doc, 8, 100_000);
     const after = serializeMemoryDoc(doc);
-    expect(after.split("\n").length).toBeLessThanOrEqual(5);
+    expect(after.split("\n").length).toBeLessThanOrEqual(8);
     expect(after).toContain("core fact A"); // the smallest section survives whole
+    expect(after).toContain("core fact B");
     expect(after).toContain("## Scratch");
     expect(after).not.toContain("tmp 1");
     expect(before).toContain("## Scratch");
 
     // A section reduced to nothing loses its heading too.
-    enforceMemoryCap(doc, 3, 100_000);
+    enforceMemoryCap(doc, 5, 100_000);
     const final = serializeMemoryDoc(doc);
+    expect(final.split("\n").length).toBeLessThanOrEqual(5);
     expect(final).toContain("## Architecture");
     expect(final).not.toContain("## Scratch");
     expect(final).toContain("core fact");
@@ -186,7 +214,7 @@ describe("memory_write tool", () => {
   test("a burst of scratch notes cannot erase an older, smaller section", () =>
     withHome(async (root) => {
       const ctx = toolCtx(root);
-      ctx.config.limits.memory.maxMemoryBytes = 420;
+      ctx.config.limits.memory.maxMemoryBytes = 200;
       await memoryWriteTool.execute({ section: "Architecture", content: "core fact A\ncore fact B" }, ctx);
       for (let i = 0; i < 10; i++) {
         await memoryWriteTool.execute({ section: "Scratch", content: `later note ${i}` }, ctx);

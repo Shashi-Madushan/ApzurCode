@@ -85,7 +85,14 @@ export class ContextManager {
   ) {
     const { registry, store, config, checkpoints } = this.deps;
     const spec = this.deps.router.specFor(params.modelRef, params.pinKey);
-    const compactionRef = registry.getCompactionRef();
+    const defaultCompactionRef = registry.getCompactionRef();
+    const hasAutoProvider = registry
+      .getProviders()
+      .some((p) => p.enabled !== false && !p.local && p.apiKeyRequired !== false && registry.isConfigured(p));
+    const compactionRef =
+      defaultCompactionRef.providerId === "auto" && params.modelRef.providerId !== "auto" && !hasAutoProvider
+        ? params.modelRef
+        : defaultCompactionRef;
     const compactionSpec = this.deps.router.specFor(compactionRef);
     const result = await this.compactor.compact({
       store,

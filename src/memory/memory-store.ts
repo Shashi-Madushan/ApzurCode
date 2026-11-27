@@ -55,6 +55,7 @@ export async function updateMemory(
   const section = sanitizeSectionTitle(op.section);
   if (!section) throw new Error("A memory section name is required.");
   const path = getMemoryPath(scope, workspaceRoot);
+  mkdirSync(dirname(path), { recursive: true });
 
   return withFileLock(path, () => {
     const doc = existsSync(path) ? parseMemoryDoc(readFileSync(path, "utf8")) : newMemoryDoc(TITLES[scope]);

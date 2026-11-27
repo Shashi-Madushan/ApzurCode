@@ -244,3 +244,10 @@ Verification results are recorded at the end of this file.
 1. Should the sandbox (Phase 4) be on by default for bash, as Codex CLI does, or opt-in? On by default is safer; it breaks workflows that need the network or writes outside the workspace.
 2. Should project memory carry provenance (which session, which agent, user-approved or auto)? It adds a sidecar index and makes hand edits harder; it is the cleanest answer to `M10`.
 3. Should `maxStepsPerTurn` stay at 25? It is low for a real refactor. The free-tier focus argues for a budget object (`R8`) rather than a larger fixed number.
+
+## 9. Verification (Phase 0 and Phase 1)
+
+- `tsc --noEmit`: clean (0 errors).
+- `bun test`: 141/141 passing across 12 test files (707 `expect()` assertions), covering:
+  - Phase 0: wildcard allow-rule sensitive-path guard including quoted paths (`S1`), per-turn orphaned tool-call repair (`R1`), and MCP `readOnlyHint` (`S6`).
+  - Phase 1: locked structured memory with in-process and two-process races (`M1`–`M3`, `M7`), cache-safe prompt reload and parent propagation (`M5`), atomic compaction consolidation with shrink guard (`M4`), journaled shared task memory owned outside `Agent` in TUI (`M6`, `R6`), todo persistence across compaction and overflow recovery (`R3`), and per-session subagent transcripts with stale log pruning (`R2`).

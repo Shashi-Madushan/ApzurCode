@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
 
 /**
  * Serialises a read-modify-write across every caller in this process and across
@@ -47,6 +48,7 @@ function lockIsStale(lockPath: string): boolean {
 }
 
 async function acquire(lockPath: string, timeoutMs: number): Promise<void> {
+  mkdirSync(dirname(lockPath), { recursive: true });
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {

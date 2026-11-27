@@ -27,7 +27,8 @@ export function newMemoryDoc(title: string): MemoryDoc {
 export function parseMemoryDoc(text: string): MemoryDoc {
   const blocks: MemoryBlock[] = [];
   let current: MemoryBlock = { kind: "text", lines: [] };
-  for (const raw of text.split("\n")) {
+  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+  for (const raw of body.split("\n")) {
     const line = raw.replace(/\r$/, "");
     const heading = HEADING.exec(line);
     if (heading) {
@@ -51,7 +52,7 @@ export function serializeMemoryDoc(doc: MemoryDoc): string {
 }
 
 export function sanitizeSectionTitle(raw: string): string {
-  return raw.replace(/[\r\n#]+/g, " ").trim().slice(0, NOTE_LIMITS.sectionChars);
+  return raw.replace(/[\r\n#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, NOTE_LIMITS.sectionChars);
 }
 
 export function sanitizeNotes(raw: string, maxNotes = NOTE_LIMITS.notesPerWrite): string[] {
@@ -123,13 +124,14 @@ export function appendNotes(doc: MemoryDoc, section: string, notes: string[]): A
 
   const added: string[] = [];
   const touched: string[] = [];
-  const target = notes.length > 0 ? ensureSection(doc, section) : undefined;
+  let target: (MemoryBlock & { kind: "section" }) | undefined;
   for (const note of notes) {
     const existing = known.get(normalizeNote(note));
     if (!existing) {
-      const at = contentEnd(target!.lines);
-      target!.lines.splice(at, 0, `- ${note}`);
-      known.set(normalizeNote(note), { block: target!, line: at, text: note });
+      const dest = (target ??= ensureSection(doc, section));
+      const at = contentEnd(dest.lines);
+      dest.lines.splice(at, 0, `- ${note}`);
+      known.set(normalizeNote(note), { block: dest, line: at, text: note });
       added.push(note);
       continue;
     }
@@ -174,13 +176,21 @@ export function enforceMemoryCap(doc: MemoryDoc, maxLines: number, maxBytes: num
     let target: (MemoryBlock & { kind: "section" }) | undefined;
     for (const block of doc.blocks) {
       if (block.kind !== "section") continue;
-      if (!target || bulletCount(block) > bulletCount(target)) target = block;
+      if (!target || bulletCount(block) >= bulletCount(target)) target = block;
     }
     if (!target || bulletCount(target) === 0) return evicted;
 
     const first = target.lines.findIndex((l) => noteText(l) !== null);
     target.lines.splice(first, 1);
-    if (contentEnd(target.lines) === 0) doc.blocks.splice(doc.blocks.indexOf(target), 1);
+    if (contentEnd(target.lines) === 0) {
+      const idx = doc.blocks.indexOf(target);
+      doc.blocks.splice(idx, 1);
+      // Drop the blank separator block inserted by ensureSection so empty lines do not accumulate.
+      const prev = idx > 0 ? doc.blocks[idx - 1] : undefined;
+      if (prev && prev.kind === "text" && prev.lines.length === 1 && prev.lines[0] === "") {
+        doc.blocks.splice(idx - 1, 1);
+      }
+    }
     evicted++;
   }
 }

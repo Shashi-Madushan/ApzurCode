@@ -365,7 +365,7 @@ describe("subagent accounting and safety", () => {
       const dir = getSubagentLogsDir(h.store.sessionId);
       const files = readdirSync(dir);
       expect(files).toHaveLength(1);
-      expect(files[0]).toMatch(/^explore-\d+\.jsonl$/);
+      expect(files[0]).toMatch(/^explore-\d+-\d+\.jsonl$/);
       expect(readFileSync(join(dir, files[0]!), "utf8")).toContain("session_meta");
     } finally {
       h.cleanup();

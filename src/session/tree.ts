@@ -49,14 +49,19 @@ function entryToMessage(entry: SessionEntry): ChatMessage | null {
  * Synthesise an explicit interrupted result for every unanswered call.
  */
 function repairOrphanedToolCalls(messages: ChatMessage[]): ChatMessage[] {
-  const answered = new Set<string>();
-  for (const msg of messages) {
-    if (msg.role === "tool" && msg.toolCallId) answered.add(msg.toolCallId);
-  }
   const out: ChatMessage[] = [];
-  for (const msg of messages) {
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]!;
     out.push(msg);
     if (msg.role !== "assistant" || !msg.toolCalls?.length) continue;
+
+    // Collect only tool results immediately following this assistant message.
+    const answered = new Set<string>();
+    for (let j = i + 1; j < messages.length && messages[j]!.role === "tool"; j++) {
+      const id = messages[j]!.toolCallId;
+      if (id) answered.add(id);
+    }
+
     for (const tc of msg.toolCalls) {
       if (answered.has(tc.id)) continue;
       out.push({

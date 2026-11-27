@@ -19,7 +19,11 @@ export function hasShellMeta(command: string): boolean {
  * auto-approving commands that read secrets; exact rules stay deliberate choices.
  */
 export function commandTouchesSensitivePath(command: string): boolean {
-  return command.split(/\s+/).some((t) => t.startsWith("~") || SENSITIVE_PATH.test(t));
+  return command.split(/\s+/).some((raw) => {
+    const token = raw.replace(/^['"]|['"]$/g, "");
+    const parts = token.includes("=") ? [token, token.slice(token.indexOf("=") + 1).replace(/^['"]|['"]$/g, "")] : [token];
+    return parts.some((t) => t.startsWith("~") || SENSITIVE_PATH.test(t));
+  });
 }
 
 function pathArgSafe(arg: string, cwd: string, workspaceRoot: string): boolean {
