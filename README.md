@@ -220,8 +220,8 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 | Tool | Mutating | Parameters | Behavior & Guardrails |
 | :--- | :---: | :--- | :--- |
 | `read_file` | No | `path`, `offset?`, `limit?` | Line-numbered text read (`1 \| ...`), binary detection, configurable line count & per-line char truncation |
-| `write_file` | Yes | `path`, `content` | Atomic write (temp file + rename), auto-creates parent dirs, pre-edit checkpoint snapshot |
-| `edit_file` | Yes | `path`, `old_string`, `new_string`, `replace_all?` | Exact `str_replace` with uniqueness check, unique whitespace-trimmed fallback, pre-edit snapshot, unified diff output |
+| `write_file` | Yes | `path`, `content` | Atomic write (temp file + rename) that keeps the file's mode and writes through symlinks, auto-creates parent dirs, pre-edit checkpoint snapshot. Overwriting needs a prior `read_file`; binary and non-UTF-8 files are refused |
+| `edit_file` | Yes | `path`, `old_string`, `new_string`, `replace_all?` | Exact `str_replace` with a uniqueness check (the error lists the matching lines). Needs a prior `read_file`. Keeps CRLF/LF endings, file mode and symlinks, refuses binary and non-UTF-8 files. When the text is not found it retries ignoring indentation (tabs/spaces, shifted depth) and re-indents your replacement to match the file, or refuses and shows the real lines. Pre-edit snapshot; the result is a unified diff with real hunks, capped at 120 changed lines |
 | `glob` | No | `pattern`, `cwd?`, `limit?` | `.gitignore`-aware recursive file search sorted by modification time (newest first) |
 | `grep` | No | `pattern`, `path?`, `case_insensitive?`, `limit?` | `.gitignore`-aware regex search skipping binary files and files over the size cap |
 | `bash` | Yes* | `command`, `timeout_ms?`, `cwd?` | Persistent `cwd` across calls, live output streaming, 25% head + 75% tail byte cap to preserve stack traces, process-group kill on timeout/`Esc` |

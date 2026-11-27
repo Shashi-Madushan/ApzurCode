@@ -105,7 +105,9 @@ describe("path guard and edit safety", () => {
   test("edit_file does not expand $ replacement patterns", () =>
     withTmp(async (root) => {
       writeFileSync(join(root, "a.ts"), "const a = X;\n", "utf8");
-      const res = await editFileTool.execute({ path: "a.ts", old_string: "X", new_string: "price$&$$" }, makeCtx(root));
+      const ctx = makeCtx(root);
+      await readFileTool.execute({ path: "a.ts" }, ctx);
+      const res = await editFileTool.execute({ path: "a.ts", old_string: "X", new_string: "price$&$$" }, ctx);
       expect(res.ok).toBe(true);
       expect(readFileSync(join(root, "a.ts"), "utf8")).toBe("const a = price$&$$;\n");
     }));

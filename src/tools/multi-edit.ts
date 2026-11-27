@@ -1,5 +1,7 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { buildSimpleDiff } from "./edit-file.ts";
+import { existsSync } from "node:fs";
+import { buildDiff } from "./diff.ts";
+import { applyEdit } from "./edit-core.ts";
+import { detectEol, loadTextFile, readFirstError, writeFileAtomic } from "./file-io.ts";
 import { recordFileState, resolveWorkspacePath, staleFileError } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -12,7 +14,7 @@ interface EditSpec {
 export const multiEditTool: ToolDefinition = {
   name: "multi_edit",
   description:
-    "Apply several exact-string edits to one file atomically, in order. If any edit fails, none are written.",
+    "Apply several exact-string edits to one file atomically, in order. Read the file with read_file first. If any edit fails, none are written. Line endings, file mode and symlinks are preserved.",
   mutating: true,
   parameters: {
     type: "object",
@@ -43,32 +45,42 @@ export const multiEditTool: ToolDefinition = {
     if (!guarded.ok) return { ok: false, output: guarded.error };
     const fullPath = guarded.path;
     if (!existsSync(fullPath)) return { ok: false, output: `Error: File not found: ${fullPath}` };
+    const unread = readFirstError(ctx, fullPath);
+    if (unread) return { ok: false, output: unread };
     const stale = staleFileError(ctx, fullPath);
     if (stale) return { ok: false, output: stale };
 
-    const original = readFileSync(fullPath, "utf8");
-    let working = original;
+    const loaded = loadTextFile(fullPath);
+    if (!loaded.ok) return { ok: false, output: loaded.error };
+    const original = loaded.text;
+    const eol = detectEol(original);
+    const norm = (s: string) => (eol === "mixed" ? s : s.replace(/\r\n/g, "\n"));
+
+    let working = eol === "crlf" ? norm(original) : original;
+    const notes: string[] = [];
     for (let i = 0; i < edits.length; i++) {
       const { old_string: oldStr, new_string: newStr, replace_all: all } = edits[i]!;
       if (typeof oldStr !== "string" || typeof newStr !== "string" || !oldStr) {
         return { ok: false, output: `Error: edit #${i + 1} needs non-empty old_string and a new_string.` };
       }
       if (oldStr === newStr) return { ok: false, output: `Error: edit #${i + 1} old_string equals new_string.` };
-      const count = working.split(oldStr).length - 1;
-      if (count === 0) return { ok: false, output: `Error: edit #${i + 1} old_string not found. No changes written.` };
-      if (count > 1 && !all) {
-        return { ok: false, output: `Error: edit #${i + 1} matched ${count} times; add context or set replace_all. No changes written.` };
-      }
-      working = working.split(oldStr).join(newStr);
+      const outcome = applyEdit(working, norm(oldStr), norm(newStr), Boolean(all));
+      if (!outcome.ok) return { ok: false, output: `Error in edit #${i + 1}: ${outcome.error} No changes written.` };
+      working = outcome.text;
+      if (outcome.note) notes.push(`edit #${i + 1} ${outcome.note}`);
     }
+    const updated = eol === "crlf" ? working.replace(/\n/g, "\r\n") : working;
 
     ctx.checkpoints.snapshotFile(ctx.sessionNodeId, fullPath);
-    const tmpPath = `${fullPath}.apzur-tmp-${process.pid}-${Date.now()}`;
-    writeFileSync(tmpPath, working, "utf8");
-    renameSync(tmpPath, fullPath);
+    writeFileAtomic(fullPath, updated);
     recordFileState(ctx, fullPath);
 
-    const diff = buildSimpleDiff(rawPath, original, working);
-    return { ok: true, output: `Applied ${edits.length} edit(s) to ${fullPath}:\n${diff}`, diff, modifiedFile: fullPath };
+    const diff = buildDiff(rawPath, original, updated);
+    return {
+      ok: true,
+      output: `${notes.length ? `[Applied: ${notes.join("; ")}]\n` : ""}Applied ${edits.length} edit(s) to ${fullPath}:\n${diff}`,
+      diff,
+      modifiedFile: fullPath,
+    };
   },
 };
