@@ -1,3 +1,5 @@
+import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
+import { LoopDetector } from "./loop-detector.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
 import { updateMemory } from "../memory/memory-store.ts";
@@ -62,6 +64,7 @@ export interface SpawnOverrides {
   modelRef?: ProviderModelRef;
   maxSteps?: number;
   cwd?: string;
+  workspaceRoot?: string;
   attributionNodeId?: string;
 }
 
@@ -71,7 +74,7 @@ const CHILD_EXCLUDED_TOOLS = new Set(["ask_user", "exit_plan_mode"]);
 let agentCounter = 0;
 
 function scopeAllows(scope: ToolScope, tool: ToolDefinition, isChild: boolean, canSpawn: boolean): boolean {
-  if (tool.name === "task") return canSpawn && (scope === "all" || (Array.isArray(scope) && scope.includes("task")));
+  if (tool.name === "task" || tool.name === "task_output") return canSpawn && (scope === "all" || (Array.isArray(scope) && scope.includes("task")));
   if (isChild && CHILD_EXCLUDED_TOOLS.has(tool.name)) return false;
   if (scope === "all") return true;
   if (scope === "readonly") return !tool.mutating;
@@ -89,6 +92,7 @@ export class Agent {
   private options: AgentOptions;
   private context: ContextManager;
   private pendingNotes: string[] = [];
+  private loopDetector = new LoopDetector();
   private systemPrompt: string;
   private cwd: string;
   private activeModelRef: ProviderModelRef;
@@ -231,6 +235,7 @@ export class Agent {
         tools,
         config: {
           ...this.deps.config,
+          workspaceRoot: overrides.workspaceRoot ?? this.deps.config.workspaceRoot,
           limits: {
             ...this.deps.config.limits,
             agent: { ...limits, maxStepsPerTurn: overrides.maxSteps ?? profile.maxSteps ?? limits.subAgentMaxSteps },
@@ -450,10 +455,16 @@ export class Agent {
     let lastErrorSignature = "";
     let identicalErrorStreak = 0;
     let emptyRetries = 0;
+    let turnTokens = 0;
+    const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
     try {
       while (steps < maxSteps) {
+        if (tokenBudget > 0 && turnTokens >= tokenBudget) {
+          events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens}/${tokenBudget}). Send another message to continue.` });
+          break;
+        }
         if (controller.signal.aborted) {
           events.emit({ type: "turn_end", steps, aborted: true });
           return { finalText, steps, aborted: true };
@@ -502,6 +513,7 @@ export class Agent {
         if (usage) {
           this.context.recordUsage(usage, rawEstimate);
           this.totalSessionTokens += usage.promptTokens + usage.completionTokens;
+          turnTokens += usage.promptTokens + usage.completionTokens;
           events.emit({
             type: "usage",
             usage,
@@ -599,12 +611,20 @@ export class Agent {
               todos: this.todoState,
               spawnSubAgent: canSpawn
                 ? async (req) => {
+                    let wt: Worktree | undefined;
                     try {
-                      return await this.spawn(req.subagentType ?? "explore", {
+                      if (req.isolation === "worktree") {
+                        wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
+                      }
+                      const res = await this.spawn(req.subagentType ?? "explore", {
                         description: req.description,
                         attributionNodeId: attributionId,
-                      }).run(req.prompt, controller.signal);
+                        ...(wt ? { workspaceRoot: wt.path, cwd: wt.path } : {}),
+                      }).run(req.prompt, req.signal ?? controller.signal);
+                      const outcome = wt ? await finishWorktree(wt) : undefined;
+                      return outcome ? { ...res, worktree: outcome.summary } : res;
                     } catch (err) {
+                      if (wt) await finishWorktree(wt).catch(() => undefined);
                       return {
                         ok: false,
                         finalText: "",
@@ -639,6 +659,7 @@ export class Agent {
             durationMs,
           });
 
+          this.loopDetector.record(tc.name, tc.arguments, parsedArgs, result.ok);
           if (!result.ok) {
             const sig = `${tc.name}::${tc.arguments}::${result.output.slice(0, 120)}`;
             if (sig === lastErrorSignature) {
@@ -668,6 +689,9 @@ export class Agent {
           });
           identicalErrorStreak = 0;
         }
+
+        const loopNote = this.loopDetector.check();
+        if (loopNote) this.pendingNotes.push(`[System Guard] ${loopNote}`);
 
         this.drainSteering();
       }

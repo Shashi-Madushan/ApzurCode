@@ -65,11 +65,11 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | R1 | P0 | A crash or kill between appending an assistant tool-call message and its tool results makes the session unresumable: the next request carries `tool_calls` with no matching `tool` messages, which OpenAI-compatible APIs reject. Nothing repairs it. | No repair in `src/session/tree.ts:46-81`; `src/providers/openai-compat.ts:29-69` forwards the orphan | Synthesise "[interrupted]" tool results when the history is rebuilt | This branch |
 | R2 | P2 | Successful subagents leave no transcript. Failures are dumped to a flat directory with no retention. | `src/core/agent.ts:297-300` | Always persist under the session's log directory and prune | This branch |
 | R3 | P2 | `todo_write` is stateless: it echoes a checklist and keeps nothing, so the list is lost at compaction. | `src/tools/interaction.ts:90-97` | Keep the list on the agent and restore it after compaction | This branch |
-| R4 | P2 | Parallel `general` subagents edit the same working tree. | `AUDIT_AND_ROADMAP.md` "Not done" | Run mutating subagents in git worktrees | Phase 2 |
-| R5 | P2 | Subagents run synchronously and once: no background agents, no follow-up questions. | `src/tools/task.ts` | Background task tool, resumable children | Phase 2 |
+| R4 | P2 | Parallel `general` subagents edit the same working tree. | `AUDIT_AND_ROADMAP.md` "Not done" | Run mutating subagents in git worktrees | Done: `task(isolation: "worktree")`, `src/core/worktree.ts` |
+| R5 | P2 | Subagents run synchronously and once: no background agents, no follow-up questions. | `src/tools/task.ts` | Background task tool, resumable children | Partial: `task(background)` and `task_output` done; resuming a finished child still open |
 | R6 | P1 | Wiring is duplicated. TUI and headless each assemble the services, and the TUI rebuilds the agent in five places, so shared state has no single owner. | `src/core/headless.ts:59-80`, `src/tui/app.ts:153-154, 364-376, 586-589, 635-637` | One runtime container that outlives the agent | This branch gives shared state an owner; the full container is Phase 2 |
-| R7 | P2 | Loop protection only catches the same failing call. Read, failed edit, re-read cycles with changing arguments are not detected. | `src/core/agent.ts:559-587` | Sequence-based loop detector | Phase 2 |
-| R8 | P2 | A hard step budget (25) and no token, cost or time budget. | `src/config/limits.ts:131` | Budget object shared by the agent tree | Phase 2 |
+| R7 | P2 | Loop protection only catches the same failing call. Read, failed edit, re-read cycles with changing arguments are not detected. | `src/core/agent.ts:559-587` | Sequence-based loop detector | Done (`src/core/loop-detector.ts`) |
+| R8 | P2 | A hard step budget (25) and no token, cost or time budget. | `src/config/limits.ts:131` | Budget object shared by the agent tree | Partial: `limits.agent.maxTokensPerTurn` per turn; tree-wide budget still open |
 
 ### 4.3 Safety
 
@@ -77,9 +77,9 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | :-- | :-- | :--- | :--- | :--- | :--- |
 | S1 | P0 | Wildcard allow rules skip the sensitive-path guard. In the **default** mode, `bash(git diff*)` and `bash(ls*)` auto-approve `git diff --no-index ~/.ssh/id_rsa /dev/null`, `git diff --no-index .env /dev/null` and `ls -la ~/.ssh`. The first audit closed this for `auto` mode only. | Reproduced with `createDefaultConfig()` in `accept-edits`: all four probe commands returned `allow` | A wildcard rule never matches a command that names a sensitive path | This branch |
 | S2 | P1 | No OS sandbox. Bash runs with the user's full permissions. | `src/tools/bash.ts:59-63` | seatbelt on macOS, bubblewrap or landlock on Linux | Phase 4 |
-| S3 | P1 | Secret scrubbing is a blocklist regex. A key named without `API_KEY`, `TOKEN`, `SECRET` and so on (for example `AWS_ACCESS_KEY_ID`) is handed to every command. | `src/tools/shell-env.ts:1` | Allowlist | Phase 4 |
+| S3 | P1 | Secret scrubbing is a blocklist regex. A key named without `API_KEY`, `TOKEN`, `SECRET` and so on (for example `AWS_ACCESS_KEY_ID`) is handed to every command. | `src/tools/shell-env.ts:1` | Blocklist widened (cloud keys, cookies, DSNs); full allowlist still open | Partial |
 | S4 | P2 | `/rewind` restores the files of one node. The conversation is not rewound and bash side effects are invisible. | `src/tui/slash-commands.ts:194-203` | Checkpoint around bash, rewind files and conversation to a user turn | Phase 4 |
-| S5 | P2 | Denying a permission gives the model no reason. | `src/tools/permissions.ts:167` | Deny with feedback | Phase 4 |
+| S5 | P2 | Denying a permission gives the model no reason. | `src/tools/permissions.ts:167` | Already returns the denial reason to the model | Done |
 | S6 | P2 | Every MCP tool is marked mutating, so read-only MCP tools always prompt in `accept-edits` and never run in parallel. The protocol version offered is `2024-11-05`. | `src/mcp/client.ts:93, 109` | Honour `annotations.readOnlyHint`; offer a current protocol version | This branch |
 
 ### 4.4 Context engine

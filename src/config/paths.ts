@@ -104,6 +104,11 @@ export function getSubagentLogsDir(sessionId?: string): string {
   return join(getAppHome(), "subagent-logs", ...(sessionId ? [sessionId] : []));
 }
 
+/** Git worktrees created for isolated subagents. */
+export function getWorktreesDir(): string {
+  return join(getAppHome(), "worktrees");
+}
+
 export function getGlobalProfilesDir(): string {
   return join(getAppHome(), "agents");
 }

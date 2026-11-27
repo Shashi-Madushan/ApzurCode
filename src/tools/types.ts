@@ -35,6 +35,8 @@ export interface SubAgentRequest {
   description: string;
   prompt: string;
   subagentType?: string;
+  isolation?: "worktree";
+  signal?: AbortSignal;
 }
 
 export interface SubAgentOutcome {
@@ -44,6 +46,7 @@ export interface SubAgentOutcome {
   totalTokens: number;
   aborted: boolean;
   error?: string;
+  worktree?: string;
 }
 
 export interface ToolDefinition {

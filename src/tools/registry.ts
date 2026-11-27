@@ -13,7 +13,7 @@ import type { PermissionEngine } from "./permissions.ts";
 import { readFileTool } from "./read-file.ts";
 import { sharedMemoryTool } from "./shared-memory.ts";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./types.ts";
-import { taskTool } from "./task.ts";
+import { taskOutputTool, taskTool } from "./task.ts";
 import { webFetchTool } from "./web-fetch.ts";
 import { writeFileTool } from "./write-file.ts";
 
@@ -39,6 +39,7 @@ export class ToolRegistry {
       exitPlanModeTool,
       webFetchTool,
       taskTool,
+      taskOutputTool,
     ]) {
       this.register(tool);
     }
