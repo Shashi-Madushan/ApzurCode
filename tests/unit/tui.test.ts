@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseRawInput } from "../../src/tui/keyparser.ts";
-import { compositeOverlay } from "../../src/tui/modals.ts";
+import { dockOverlay } from "../../src/tui/modals.ts";
 import { stripAnsi, visibleWidth, wrapLine } from "../../src/tui/screen.ts";
 import {
   expandFileMentions,
@@ -131,19 +131,25 @@ describe("PWD-Aware Suggestions & @Mentions", () => {
 });
 
 describe("Modal Overlay Rendering", () => {
-  test("renders permission dialog within terminal bounds on narrow and wide screens", () => {
-    const base = Array.from({ length: 24 }, () => "");
-    const frame = compositeOverlay(base, 56, 24, {
-      title: "Permission Required",
-      subtitle: "Tool: bash · Mode: manual",
-      lines: ["", "bash(npm test -- --watch)", "", " ❯ [y] Allow once", "   [a] Always this session", "   [n] Deny"],
-      footer: "←/→ or ↑/↓ + Enter · y / a / n · Esc",
-    });
+  const box = {
+    title: "Permission required · bash · manual",
+    lines: ["bash(npm test -- --watch)", " ❯ [y] Allow once", "   [a] Always this session", "   [n] Deny"],
+    footer: "←/→ + Enter · y / a / n · Esc",
+  };
+
+  test.each([56, 120])("docks a full-width panel just above the composer at %i columns", (cols) => {
+    const base = Array.from({ length: 24 }, (_, i) => `conversation ${i}`);
+    const dockEnd = 24 - 1 - 3;
+    const frame = dockOverlay(base, cols, dockEnd, 8, box);
     expect(frame.length).toBe(24);
-    expect(frame.every((row) => visibleWidth(row) <= 56)).toBe(true);
-    const plain = stripAnsi(frame.join("\n"));
-    expect(plain).toContain("Permission Required");
-    expect(plain).toContain("[y] Allow once");
-    expect(plain).toContain("[n] Deny");
+    expect(frame.every((row) => visibleWidth(row) <= cols)).toBe(true);
+    const plain = frame.map((r) => stripAnsi(r));
+    const top = plain.findIndex((r) => r.startsWith("╭") && r.includes("Permission required"));
+    expect(top).toBeGreaterThan(-1);
+    expect(plain[dockEnd - 1]!.startsWith("╰")).toBe(true);
+    expect(visibleWidth(plain[top]!)).toBe(cols);
+    expect(plain[dockEnd]).toBe("conversation 20");
+    expect(plain[0]).toBe("conversation 0");
+    expect(plain.join("\n")).toContain("[n] Deny");
   });
 });

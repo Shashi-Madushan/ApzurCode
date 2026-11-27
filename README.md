@@ -27,9 +27,15 @@ These are captured from the real TUI running against a scripted local provider (
 
 <img src="docs/images/tui-conversation.svg" alt="A finished turn: read_file, edit_file with a diff, bash, then the final report" width="860">
 
-**Permission prompt.** Mutating tools that are not auto-approved stop for a decision: `y` once, `a` for the session, `n` to deny.
+**Permission prompt.** Mutating tools that are not auto-approved stop for a decision in a compact strip right above the input, so the conversation stays visible: `y` once, `a` for the session, `n` to deny.
 
 <img src="docs/images/tui-permission.svg" alt="Permission Required modal for bash(bun run lint)" width="860">
+
+**Model picker and providers.** `Ctrl+P` and `/providers` (and `/sessions`) open full-width panels docked above the prompt.
+
+<img src="docs/images/tui-model-picker.svg" alt="Full-width model picker docked above the prompt" width="860">
+
+<img src="docs/images/tui-providers.svg" alt="Provider and API key manager docked above the prompt" width="860">
 
 **Slash commands.** Type `/` for the command menu, or `@` to mention files and folders.
 
@@ -38,6 +44,8 @@ These are captured from the real TUI running against a scripted local provider (
 **Narrow terminals.** Below 74 columns the header collapses to a two-line bar and the footer shortens its hints.
 
 <img src="docs/images/tui-narrow.svg" alt="Compact header and short footer in a 70 column terminal" width="560">
+
+**Mouse.** The wheel scrolls the conversation and moves through any panel list, including the `@` and `/` suggestion popups while they are open. A click on a permission choice answers it, on a model picks it, on a session or provider row selects it (click a session again to resume it), and on an `@` or `/` suggestion fills it into the prompt. Hold Shift (or Option in some terminals) to select text instead.
 
 Regenerate them after UI changes with `scripts/screenshots/run.sh` (needs `bun` and `python3`).
 
