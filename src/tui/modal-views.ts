@@ -53,10 +53,10 @@ export function filterSessions(modal: SessionsModal): SessionSummary[] {
   );
 }
 
-export function buildPickerBox(modal: PickerModal, rows: number): OverlayBox {
+export function buildPickerBox(modal: PickerModal, maxBody: number): OverlayBox {
   const filtered = filterPickerItems(modal);
   if (modal.selectedIdx >= filtered.length) modal.selectedIdx = Math.max(0, filtered.length - 1);
-  const maxRows = Math.max(5, rows - 12);
+  const maxRows = Math.max(3, maxBody - 2);
   const start = Math.max(0, modal.selectedIdx - Math.floor(maxRows / 2));
   const slice = filtered.slice(start, start + maxRows);
   const selected = modal.selectedIdx;
@@ -80,32 +80,29 @@ export function buildPickerBox(modal: PickerModal, rows: number): OverlayBox {
 }
 
 export function buildPermissionBox(modal: PermissionModal, cols: number, mode: PermissionMode): OverlayBox {
-  const boxW = Math.max(24, Math.min(cols - 4, Math.max(54, Math.floor(cols * 0.82))));
-  const innerW = Math.max(16, boxW - 4);
+  const innerW = Math.max(16, cols - 4);
   const choices = [
     { label: "[y] Allow once", color: STYLE.green },
     { label: "[a] Always this session", color: STYLE.cyan },
     { label: "[n] Deny", color: STYLE.red },
   ];
   const selected = modal.selectedIdx;
-  const summaryLines = wrapLine(modal.req.summary, innerW).map((line) => `${STYLE.bold}${line}${STYLE.reset}`);
-  const render = (c: (typeof choices)[number], idx: number, pad: string) =>
-    idx === selected ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}` : `${pad}${c.color}${c.label}${STYLE.reset}`;
-  const choiceLines =
-    innerW >= 66 ? [choices.map((c, i) => render(c, i, "  ")).join("   ")] : choices.map((c, i) => render(c, i, "   "));
+  const summaryLines = wrapLine(modal.req.summary, innerW).slice(0, 6).map((line) => `${STYLE.bold}${line}${STYLE.reset}`);
+  const render = (c: (typeof choices)[number], idx: number) =>
+    idx === selected ? `${STYLE.bgSelect}${STYLE.bold} ❯ ${c.label} ${STYLE.reset}` : `   ${c.color}${c.label}${STYLE.reset}`;
+  const choiceLines = innerW >= 62 ? [choices.map((c, i) => render(c, i)).join("  ")] : choices.map((c, i) => render(c, i));
 
   return {
-    title: "Permission Required",
-    subtitle: `Tool: ${modal.req.toolName} · Mode: ${mode}`,
-    lines: ["", ...summaryLines, "", ...choiceLines],
-    footer: "←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny",
+    title: `Permission required · ${modal.req.toolName} · ${mode}`,
+    lines: [...summaryLines, ...choiceLines],
+    footer: "←/→ + Enter · y / a / n · Esc to deny",
   };
 }
 
-export function buildSessionsBox(modal: SessionsModal, rows: number, currentSessionId: string): OverlayBox {
+export function buildSessionsBox(modal: SessionsModal, maxBody: number, currentSessionId: string): OverlayBox {
   const filtered = filterSessions(modal);
   if (modal.selectedIdx >= filtered.length) modal.selectedIdx = Math.max(0, filtered.length - 1);
-  const maxRows = Math.max(5, rows - 13);
+  const maxRows = Math.max(3, maxBody - 2 - (modal.confirmDelete ? 2 : 0));
   const start = Math.max(0, modal.selectedIdx - Math.floor(maxRows / 2));
   const slice = filtered.slice(start, start + maxRows);
   const markedCount = modal.markedIds.size;

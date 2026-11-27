@@ -84,7 +84,7 @@ export function createProviderEditForm(existing?: Partial<ProviderConfig>, isNew
 export function renderProviderManagerModal(
   state: ProviderManagerState,
   registry: ProviderRegistry,
-  rows: number
+  maxBody: number
 ): OverlayBox {
   // Submode 1: Inline masked API Key editor
   if (state.submode?.kind === "set_key") {
@@ -185,7 +185,7 @@ export function renderProviderManagerModal(
     if (state.selectedIdx >= providers.length) {
       state.selectedIdx = Math.max(0, providers.length - 1);
     }
-    const maxRows = Math.max(5, rows - 14);
+    const maxRows = Math.max(3, maxBody - 5);
     const start = Math.max(0, state.selectedIdx - Math.floor(maxRows / 2));
     const slice = providers.slice(start, start + maxRows);
 

@@ -67,6 +67,17 @@ try:
             ("shot", "conversation", 0.1),
         ],
     )
+    session(
+        120,
+        34,
+        [
+            ("type", "\x10", 0.8),
+            ("shot", "model-picker", 0.1),
+            ("type", "\x1b", 0.4),
+            ("type", "/providers\r", 0.8),
+            ("shot", "providers", 0.1),
+        ],
+    )
     session(70, 28, [("shot", "narrow", 0.2)])
 finally:
     server.kill()

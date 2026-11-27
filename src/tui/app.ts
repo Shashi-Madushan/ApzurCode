@@ -31,7 +31,7 @@ import {
 import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
 import { buildSuggestionPopup } from "./suggestion-popup.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
-import { compositeOverlay, type OverlayBox } from "./modals.ts";
+import { dockOverlay, PANEL_CHROME_ROWS, type OverlayBox } from "./modals.ts";
 import {
   createProviderManagerState,
   handleProviderManagerKey,
@@ -519,12 +519,14 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     let showCursor: { row: number; col: number } | undefined = activeModal ? undefined : { row: cursorRow, col: cursorCol };
 
     if (activeModal) {
+      const dockEnd = rows - footerRows - composerRows;
+      const maxBody = Math.max(3, dockEnd - headerRows - 2 - PANEL_CHROME_ROWS);
       let box: OverlayBox | undefined;
-      if (activeModal.kind === "picker") box = buildPickerBox(activeModal, rows);
+      if (activeModal.kind === "picker") box = buildPickerBox(activeModal, maxBody);
       else if (activeModal.kind === "permission") box = buildPermissionBox(activeModal, cols, permissions.getMode());
-      else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, rows);
-      else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, rows, store.sessionId);
-      if (box) finalFrame = compositeOverlay(frame, cols, rows, box);
+      else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, maxBody);
+      else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, maxBody, store.sessionId);
+      if (box) finalFrame = dockOverlay(frame, cols, dockEnd, maxBody, box);
     }
 
     screen.flushFrame(finalFrame, showCursor);

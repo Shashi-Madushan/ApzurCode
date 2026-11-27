@@ -1,4 +1,4 @@
-import { padRightVisible, STYLE, truncateVisible } from "./screen.ts";
+import { padRightVisible, STYLE, truncateVisible, visibleWidth } from "./screen.ts";
 
 export interface OverlayBox {
   title: string;
@@ -7,65 +7,37 @@ export interface OverlayBox {
   footer?: string;
 }
 
+/** Rows a docked panel spends on its border, plus the subtitle line when there is one. */
+export const PANEL_CHROME_ROWS = 3;
+
+function ruleLine(left: string, label: string, right: string, width: number, dim = false): string {
+  const text = label ? ` ${label} ` : "";
+  const fill = Math.max(0, width - 2 - 1 - visibleWidth(text));
+  const labelStyled = dim ? `${STYLE.dim}${text}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan}` : `${STYLE.bold}${text}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan}`;
+  return `${STYLE.bgModal}${STYLE.cyan}${left}─${truncateVisible(labelStyled, Math.max(0, width - 4))}${"─".repeat(fill)}${right}${STYLE.reset}`;
+}
+
 /**
- * Composites a centered bordered overlay modal onto an existing frame buffer
- * without destroying the underlying conversation viewport.
+ * Draws a full-width panel whose bottom edge sits on `dockEnd` (the row where the input
+ * composer starts), so the conversation stays visible above it and the prompt stays below it.
  */
-export function compositeOverlay(
-  baseLines: string[],
-  cols: number,
-  rows: number,
-  box: OverlayBox
-): string[] {
+export function dockOverlay(baseLines: string[], cols: number, dockEnd: number, maxBody: number, box: OverlayBox): string[] {
   const out = [...baseLines];
-  const boxWidth = Math.max(24, Math.min(cols - 4, Math.max(54, Math.floor(cols * 0.82))));
-  const innerWidth = Math.max(16, boxWidth - 4);
-  const maxBodyLines = Math.max(4, rows - 8);
-  const body = box.lines.slice(0, maxBodyLines);
+  const innerWidth = Math.max(8, cols - 4);
+  const body = box.lines.slice(0, Math.max(1, maxBody));
+  const preserveBg = (line: string): string => line.replaceAll(STYLE.reset, `${STYLE.reset}${STYLE.bgModal}`);
+  const row = (content: string) =>
+    `${STYLE.bgModal}${STYLE.cyan}│ ${STYLE.reset}${STYLE.bgModal}${preserveBg(padRightVisible(content, innerWidth, STYLE.bgModal))}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan} │${STYLE.reset}`;
 
-  const modalLines: string[] = [];
-  const topBorder = `╭${"─".repeat(boxWidth - 2)}╮`;
-  const midBorder = `├${"─".repeat(boxWidth - 2)}┤`;
-  const botBorder = `╰${"─".repeat(boxWidth - 2)}╯`;
+  const panel: string[] = [ruleLine("╭", box.title, "╮", cols)];
+  if (box.subtitle) panel.push(row(`${STYLE.dim}${box.subtitle}${STYLE.reset}`));
+  for (const line of body) panel.push(row(line));
+  panel.push(ruleLine("╰", box.footer ?? "", "╯", cols, true));
 
-  const preserveModalBg = (line: string): string =>
-    line.replaceAll(STYLE.reset, `${STYLE.reset}${STYLE.bgModal}`);
-
-  modalLines.push(`${STYLE.bgModal}${STYLE.cyan}${topBorder}${STYLE.reset}`);
-  modalLines.push(
-    `${STYLE.bgModal}${STYLE.cyan}│ ${STYLE.bold}${padRightVisible(box.title, innerWidth, STYLE.bgModal)}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan} │${STYLE.reset}`
-  );
-  if (box.subtitle) {
-    modalLines.push(
-      `${STYLE.bgModal}${STYLE.cyan}│ ${STYLE.dim}${padRightVisible(box.subtitle, innerWidth, STYLE.bgModal)}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan} │${STYLE.reset}`
-    );
+  const start = Math.max(0, dockEnd - panel.length);
+  for (let i = 0; i < panel.length; i++) {
+    const r = start + i;
+    if (r >= 0 && r < out.length) out[r] = truncateVisible(panel[i]!, cols);
   }
-  modalLines.push(`${STYLE.bgModal}${STYLE.cyan}${midBorder}${STYLE.reset}`);
-
-  for (const line of body) {
-    const styledLine = preserveModalBg(padRightVisible(line, innerWidth, STYLE.bgModal));
-    modalLines.push(
-      `${STYLE.bgModal}${STYLE.cyan}│ ${STYLE.reset}${STYLE.bgModal}${styledLine}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan} │${STYLE.reset}`
-    );
-  }
-
-  if (box.footer) {
-    modalLines.push(`${STYLE.bgModal}${STYLE.cyan}${midBorder}${STYLE.reset}`);
-    modalLines.push(
-      `${STYLE.bgModal}${STYLE.cyan}│ ${STYLE.dim}${padRightVisible(box.footer, innerWidth, STYLE.bgModal)}${STYLE.reset}${STYLE.bgModal}${STYLE.cyan} │${STYLE.reset}`
-    );
-  }
-  modalLines.push(`${STYLE.bgModal}${STYLE.cyan}${botBorder}${STYLE.reset}`);
-
-  const startRow = Math.max(1, Math.floor((rows - modalLines.length) / 2));
-  const leftPad = Math.max(0, Math.floor((cols - boxWidth) / 2));
-
-  for (let i = 0; i < modalLines.length; i++) {
-    const r = startRow + i;
-    if (r >= 0 && r < rows) {
-      out[r] = `${" ".repeat(leftPad)}${truncateVisible(modalLines[i]!, cols - leftPad)}`;
-    }
-  }
-
   return out;
 }

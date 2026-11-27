@@ -29,19 +29,12 @@
 <rect x="270.0" y="94" width="17.4" height="18" fill="rgb(128,183,252)"/>
 <rect x="93.6" y="112" width="17.4" height="18" fill="rgb(101,166,251)"/>
 <rect x="93.6" y="130" width="17.4" height="18" fill="rgb(74,150,250)"/>
-<rect x="110.4" y="238" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="256" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="274" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="292" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="310" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="328" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="346" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="364" width="17.4" height="18" fill="rgb(28,28,28)"/>
-<rect x="127.2" y="364" width="151.8" height="18" fill="rgb(0,95,135)"/>
-<rect x="278.4" y="364" width="655.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="382" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="400" width="823.8" height="18" fill="rgb(28,28,28)"/>
-<rect x="110.4" y="418" width="823.8" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="508" width="378.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="526" width="1008.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="544" width="17.4" height="18" fill="rgb(28,28,28)"/>
+<rect x="34.8" y="544" width="151.8" height="18" fill="rgb(0,95,135)"/>
+<rect x="186.0" y="544" width="840.6" height="18" fill="rgb(28,28,28)"/>
+<rect x="18.0" y="562" width="345.0" height="18" fill="rgb(28,28,28)"/>
 <text x="43.2" y="71" fill="rgb(196,224,255)" textLength="33.6" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀</text>
 <text x="76.8" y="71" fill="rgb(182,216,254)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">▄</text>
 <text x="93.6" y="71" fill="rgb(196,224,255)" textLength="42.0" lengthAdjust="spacing" xml:space="preserve">▀▀▀▀▀</text>
@@ -82,7 +75,7 @@
 <text x="244.8" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
 <text x="270.0" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
 <text x="345.6" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Session:</text>
-<text x="421.2" y="107" fill="rgb(156,163,175)" textLength="117.6" lengthAdjust="spacing" xml:space="preserve">sess_mwz2mgnn_</text>
+<text x="421.2" y="107" fill="rgb(156,163,175)" textLength="117.6" lengthAdjust="spacing" xml:space="preserve">sess_mwz40ejx_</text>
 <text x="622.8" y="107" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
 <text x="648.0" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Context:</text>
 <text x="723.6" y="107" fill="rgb(75,85,99)" textLength="84.0" lengthAdjust="spacing" xml:space="preserve">──────────</text>
@@ -106,39 +99,37 @@
 <text x="18.0" y="179" fill="#d6deeb" textLength="747.6" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Type a task, use @ to mention files/folders in your current directory, or / for commands.</text>
 <text x="18.0" y="215" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯</text>
 <text x="34.8" y="215" fill="#d6deeb" textLength="201.6" lengthAdjust="spacing" xml:space="preserve">add a retry to fetchUser</text>
-<text x="110.4" y="251" fill="#56b6c2" textLength="823.2" lengthAdjust="spacing" xml:space="preserve">╭────────────────────────────────────────────────────────────────────────────────────────────────╮</text>
-<text x="110.4" y="269" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="127.2" y="269" fill="#56b6c2" textLength="159.6" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Permission Required</text>
-<text x="925.2" y="269" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="287" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="127.2" y="287" fill="#56b6c2" textLength="260.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Tool: bash · Mode: accept-edits</text>
-<text x="925.2" y="287" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="305" fill="#56b6c2" textLength="823.2" lengthAdjust="spacing" xml:space="preserve">├────────────────────────────────────────────────────────────────────────────────────────────────┤</text>
-<text x="110.4" y="323" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="925.2" y="323" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="341" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="127.2" y="341" fill="#d6deeb" textLength="151.2" lengthAdjust="spacing" font-weight="700" xml:space="preserve">bash(bun run lint)</text>
-<text x="925.2" y="341" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="359" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="925.2" y="359" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="377" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="135.6" y="377" fill="#d6deeb" textLength="134.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯ [y] Allow once</text>
-<text x="320.4" y="377" fill="#56b6c2" textLength="193.2" lengthAdjust="spacing" xml:space="preserve">[a] Always this session</text>
-<text x="555.6" y="377" fill="#e06c75" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">[n] Deny</text>
-<text x="925.2" y="377" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="395" fill="#56b6c2" textLength="823.2" lengthAdjust="spacing" xml:space="preserve">├────────────────────────────────────────────────────────────────────────────────────────────────┤</text>
-<text x="110.4" y="413" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="127.2" y="413" fill="#56b6c2" textLength="445.2" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">←/→ or ↑/↓ + Enter · or press y / a / n · Esc to deny</text>
-<text x="925.2" y="413" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="110.4" y="431" fill="#56b6c2" textLength="823.2" lengthAdjust="spacing" xml:space="preserve">╰────────────────────────────────────────────────────────────────────────────────────────────────╯</text>
+<text x="18.0" y="251" fill="#d6deeb" textLength="260.4" lengthAdjust="spacing" xml:space="preserve">I'll start by reading the file.</text>
+<text x="18.0" y="287" fill="#98c379" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">✓</text>
+<text x="34.8" y="287" fill="#d6deeb" textLength="260.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">read_file {"path":"src/api.ts"}</text>
+<text x="303.6" y="287" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(0.00s)</text>
+<text x="18.0" y="305" fill="#d6deeb" textLength="361.2" lengthAdjust="spacing" xml:space="preserve">Wrapping the request in a small retry loop.</text>
+<text x="18.0" y="341" fill="#98c379" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">✓</text>
+<text x="34.8" y="341" fill="#d6deeb" textLength="840.0" lengthAdjust="spacing" font-weight="700" xml:space="preserve">edit_file {"path":"src/api.ts","old_string":" const res = await fetch(`/users/${id}`);\n return res.</text>
+<text x="883.2" y="341" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(0.00s)</text>
+<text x="34.8" y="359" fill="#d6deeb" textLength="134.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">--- a/src/api.ts</text>
+<text x="34.8" y="377" fill="#d6deeb" textLength="134.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">+++ b/src/api.ts</text>
+<text x="34.8" y="395" fill="#56b6c2" textLength="126.0" lengthAdjust="spacing" xml:space="preserve">@@ -1,5 +1,7 @@</text>
+<text x="43.2" y="413" fill="#d6deeb" textLength="378.0" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">export async function fetchUser(id: string) {</text>
+<text x="34.8" y="431" fill="#e06c75" textLength="361.2" lengthAdjust="spacing" xml:space="preserve">-  const res = await fetch(`/users/${id}`);</text>
 <text x="34.8" y="449" fill="#e06c75" textLength="176.4" lengthAdjust="spacing" xml:space="preserve">-  return res.json();</text>
 <text x="34.8" y="467" fill="#98c379" textLength="327.6" lengthAdjust="spacing" xml:space="preserve">+  for (let attempt = 0; ; attempt++) {</text>
 <text x="34.8" y="485" fill="#98c379" textLength="378.0" lengthAdjust="spacing" xml:space="preserve">+    const res = await fetch(`/users/${id}`);</text>
 <text x="34.8" y="503" fill="#98c379" textLength="428.4" lengthAdjust="spacing" xml:space="preserve">+    if (res.ok || attempt &gt;= 2) return res.json();</text>
-<text x="34.8" y="521" fill="#98c379" textLength="33.6" lengthAdjust="spacing" xml:space="preserve">+  }</text>
-<text x="43.2" y="539" fill="#d6deeb" textLength="8.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">}</text>
-<text x="18.0" y="575" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">⠼</text>
-<text x="34.8" y="575" fill="#d6deeb" textLength="260.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">bash {"command":"bun run lint"}</text>
+<text x="18.0" y="521" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
+<text x="43.2" y="521" fill="#56b6c2" textLength="344.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Permission required · bash · accept-edits</text>
+<text x="396.0" y="521" fill="#d6deeb" textLength="630.0" lengthAdjust="spacing" xml:space="preserve">──────────────────────────────────────────────────────────────────────────╮</text>
+<text x="18.0" y="539" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="34.8" y="539" fill="#d6deeb" textLength="151.2" lengthAdjust="spacing" font-weight="700" xml:space="preserve">bash(bun run lint)</text>
+<text x="1017.6" y="539" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="557" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="43.2" y="557" fill="#d6deeb" textLength="134.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯ [y] Allow once</text>
+<text x="228.0" y="557" fill="#56b6c2" textLength="193.2" lengthAdjust="spacing" xml:space="preserve">[a] Always this session</text>
+<text x="463.2" y="557" fill="#e06c75" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">[n] Deny</text>
+<text x="1017.6" y="557" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="18.0" y="575" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╰─</text>
+<text x="43.2" y="575" fill="#56b6c2" textLength="310.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">←/→ + Enter · y / a / n · Esc to deny</text>
+<text x="362.4" y="575" fill="#d6deeb" textLength="663.6" lengthAdjust="spacing" xml:space="preserve">──────────────────────────────────────────────────────────────────────────────╯</text>
 <text x="18.0" y="593" fill="#e5c07b" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
 <text x="43.2" y="593" fill="#e5c07b" textLength="344.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Streaming — type to steer · Esc to cancel</text>
 <text x="396.0" y="593" fill="#e5c07b" textLength="630.0" lengthAdjust="spacing" xml:space="preserve">──────────────────────────────────────────────────────────────────────────╮</text>

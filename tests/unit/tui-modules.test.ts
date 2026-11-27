@@ -207,7 +207,8 @@ describe("modal views", () => {
     const text = stripAnsi(box.lines.join("\n"));
     expect(text).toContain("[explore-1] bash(rm -rf build)");
     expect(text).toContain("❯ [a] Always this session");
-    expect(box.subtitle).toContain("Mode: manual");
+    expect(box.title).toContain("manual");
+    expect(box.title).toContain("bash");
   });
 
   test("sessions box marks the current session and asks for delete confirmation", () => {

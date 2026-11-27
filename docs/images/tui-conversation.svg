@@ -68,7 +68,7 @@
 <text x="244.8" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
 <text x="270.0" y="107" fill="rgb(142,191,253)" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">▀▀</text>
 <text x="345.6" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Session:</text>
-<text x="421.2" y="107" fill="rgb(156,163,175)" textLength="117.6" lengthAdjust="spacing" xml:space="preserve">sess_mwz2mgnn_</text>
+<text x="421.2" y="107" fill="rgb(156,163,175)" textLength="117.6" lengthAdjust="spacing" xml:space="preserve">sess_mwz40ejx_</text>
 <text x="622.8" y="107" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
 <text x="648.0" y="107" fill="rgb(115,125,140)" textLength="67.2" lengthAdjust="spacing" xml:space="preserve">Context:</text>
 <text x="723.6" y="107" fill="rgb(75,85,99)" textLength="84.0" lengthAdjust="spacing" xml:space="preserve">──────────</text>
@@ -112,7 +112,7 @@
 <text x="43.2" y="503" fill="#d6deeb" textLength="8.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">}</text>
 <text x="18.0" y="539" fill="#98c379" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">✓</text>
 <text x="34.8" y="539" fill="#d6deeb" textLength="260.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">bash {"command":"bun run lint"}</text>
-<text x="303.6" y="539" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(4.15s)</text>
+<text x="303.6" y="539" fill="#d6deeb" textLength="58.8" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">(4.18s)</text>
 <text x="18.0" y="557" fill="#d6deeb" textLength="680.4" lengthAdjust="spacing" xml:space="preserve">Done. fetchUser now retries up to 3 times on non-OK responses, and lint is clean.</text>
 <text x="18.0" y="593" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
 <text x="43.2" y="593" fill="#56b6c2" textLength="50.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Prompt</text>
