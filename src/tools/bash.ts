@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { beginBashCheckpoint } from "./bash-checkpoint.ts";
 import { startBackground } from "./background.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
 import { sandboxAvailable, wrapInSandbox } from "./sandbox.ts";
@@ -54,6 +55,7 @@ export const bashTool: ToolDefinition = {
       return { ok: true, output: `Started background process ${id}. Use bash_output with id "${id}" to read output, bash_kill to stop it.` };
     }
 
+    const finishCheckpoint = beginBashCheckpoint(ctx);
     const wrapped = `${command}\n__apzur_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__apzur_exit`;
 
     return new Promise((resolvePromise) => {
@@ -108,6 +110,7 @@ export const bashTool: ToolDefinition = {
       child.stderr.on("data", onData);
 
       child.on("close", (code) => {
+        finishCheckpoint();
         clearTimeout(timer);
         ctx.signal.removeEventListener("abort", onAbort);
 

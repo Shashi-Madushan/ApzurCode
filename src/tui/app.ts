@@ -505,8 +505,14 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     frame.push(`${borderCol}╰${"─".repeat(Math.max(0, cols - 2))}╯${STYLE.reset}`);
 
     // 6. Adaptive Footer Keybinding Bar (shortcuts only, zero duplication)
-    const footerFull = ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C: exit`;
-    frame.push(`${STYLE.dim}${truncateVisible(footerFull, cols)}${STYLE.reset}`);
+    const footerOptions = [
+      ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C: exit`,
+      ` Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C: exit`,
+      ` Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C exit`,
+      ` Esc │ ⇧Tab │ ^P │ / │ ^C`,
+    ];
+    const footer = footerOptions.find((f) => visibleWidth(f) <= cols) ?? footerOptions[footerOptions.length - 1]!;
+    frame.push(`${STYLE.dim}${truncateVisible(footer, cols)}${STYLE.reset}`);
 
     // 7. Composite Active Floating Modal if open
     let finalFrame = frame;

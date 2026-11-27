@@ -41,6 +41,15 @@ export class CheckpointManager {
   }
 
   snapshotFile(nodeId: string, filePath: string): void {
+    this.record(nodeId, filePath, existsSync(filePath) ? readFileSync(filePath) : null);
+  }
+
+  /** Record a known pre-edit state (bytes, or null when the file did not exist) for a file changed outside the edit tools. */
+  recordPriorState(nodeId: string, filePath: string, bytes: Buffer | null): void {
+    this.record(nodeId, filePath, bytes);
+  }
+
+  private record(nodeId: string, filePath: string, bytes: Buffer | null): void {
     ensureDir(this.blobsDir);
     ensureDir(this.manifestsDir);
 
@@ -51,10 +60,9 @@ export class CheckpointManager {
 
     // Only capture the first pre-edit state for this file in this turn/node
     if (!manifest.files.some((f) => f.filePath === filePath)) {
-      const existed = existsSync(filePath);
+      const existed = bytes !== null;
       let blobHash: string | undefined;
-      if (existed) {
-        const bytes = readFileSync(filePath);
+      if (bytes) {
         blobHash = createHash("sha256").update(bytes).digest("hex");
         const blobPath = join(this.blobsDir, blobHash);
         if (!existsSync(blobPath)) {

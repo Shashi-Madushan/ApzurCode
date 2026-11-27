@@ -69,7 +69,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | R5 | P2 | Subagents run synchronously and once: no background agents, no follow-up questions. | `src/tools/task.ts` | Background task tool, resumable children | Partial: `task(background)` and `task_output` done; resuming a finished child still open |
 | R6 | P1 | Wiring is duplicated. TUI and headless each assemble the services, and the TUI rebuilds the agent in five places, so shared state has no single owner. | `src/core/headless.ts:59-80`, `src/tui/app.ts:153-154, 364-376, 586-589, 635-637` | One runtime container that outlives the agent | This branch gives shared state an owner; the full container is Phase 2 |
 | R7 | P2 | Loop protection only catches the same failing call. Read, failed edit, re-read cycles with changing arguments are not detected. | `src/core/agent.ts:559-587` | Sequence-based loop detector | Done (`src/core/loop-detector.ts`) |
-| R8 | P2 | A hard step budget (25) and no token, cost or time budget. | `src/config/limits.ts:131` | Budget object shared by the agent tree | Partial: `limits.agent.maxTokensPerTurn` per turn; tree-wide budget still open |
+| R8 | P2 | A hard step budget (25) and no token, cost or time budget. | `src/config/limits.ts:131` | Budget object shared by the agent tree | Partial: `limits.agent.maxTokensPerTurn` counts the turn plus its subagents; cost and time budgets open |
 
 ### 4.3 Safety
 
@@ -78,7 +78,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | S1 | P0 | Wildcard allow rules skip the sensitive-path guard. In the **default** mode, `bash(git diff*)` and `bash(ls*)` auto-approve `git diff --no-index ~/.ssh/id_rsa /dev/null`, `git diff --no-index .env /dev/null` and `ls -la ~/.ssh`. The first audit closed this for `auto` mode only. | Reproduced with `createDefaultConfig()` in `accept-edits`: all four probe commands returned `allow` | A wildcard rule never matches a command that names a sensitive path | This branch |
 | S2 | P1 | No OS sandbox. Bash runs with the user's full permissions. | `src/tools/bash.ts:59-63` | Opt-in `sandbox` setting: seatbelt (macOS) and bubblewrap (Linux), writes confined | Partial (network not restricted, off by default) |
 | S3 | P1 | Secret scrubbing is a blocklist regex. A key named without `API_KEY`, `TOKEN`, `SECRET` and so on (for example `AWS_ACCESS_KEY_ID`) is handed to every command. | `src/tools/shell-env.ts:1` | Blocklist widened (cloud keys, cookies, DSNs); full allowlist still open | Partial |
-| S4 | P2 | `/rewind` restores the files of one node. The conversation is not rewound and bash side effects are invisible. | `src/tui/slash-commands.ts:194-203` | Checkpoint around bash, rewind files and conversation to a user turn | Phase 4 |
+| S4 | P2 | `/rewind` restores the files of one node. The conversation is not rewound and bash side effects are invisible. | `src/tui/slash-commands.ts:194-203` | Bash side effects checkpointed in git repos (edited, deleted, new files restored by `/rewind`); conversation rewind still open | Partial |
 | S5 | P2 | Denying a permission gives the model no reason. | `src/tools/permissions.ts:167` | Already returns the denial reason to the model | Done |
 | S6 | P2 | Every MCP tool is marked mutating, so read-only MCP tools always prompt in `accept-edits` and never run in parallel. The protocol version offered is `2024-11-05`. | `src/mcp/client.ts:93, 109` | Honour `annotations.readOnlyHint`; offer a current protocol version | This branch |
 
@@ -98,7 +98,7 @@ Severity: **P0** security or data loss, **P1** wrong or lossy behaviour a user w
 | X1 | P2 | No web search, image input, notebook editing or editor diagnostics. | `src/tools/registry.ts` | Add tools | Phase 5 |
 | X2 | P2 | Hooks cover only `preToolUse` and `postToolUse`, block by exit code, and their output never reaches the model. | `src/tools/hooks.ts` | `userPromptSubmit` and `stop` hooks added; post-tool output now reaches the model; session and compaction hooks open | Partial |
 | X3 | P2 | MCP is tools over stdio only: no resources, prompts, roots, reconnects or list-changed. | `src/mcp/client.ts` | Wider client | Phase 5 |
-| X4 | P2 | The system prompt is thin: no guidance on memory, verification discipline or progress reporting, and no tuning for small free-tier models. | `src/core/profiles.ts:19-43` | Memory guidance added here; the rest in Phase 5 | This branch (partial) |
+| X4 | P2 | The system prompt is thin: no guidance on memory, verification discipline or progress reporting, and no tuning for small free-tier models. | `src/core/profiles.ts:19-43` | Memory, repeat-call, failure and finish-check guidance added; per-model tuning open | Partial |
 
 ### 4.6 Engineering
 

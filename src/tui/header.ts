@@ -17,6 +17,10 @@ function bgRgb(r: number, g: number, b: number): string {
 /**
  * Renders the wordmark from BRAND.wordmarkGrid as half-block rows, with the caption set in the empty space under the letters.
  */
+function ellipsizeStart(text: string, max: number): string {
+  return text.length <= max ? text : `…${text.slice(text.length - (max - 1))}`;
+}
+
 export function renderWordmark(brand: BrandConfig = BRAND): string[] {
   const grid = brand.wordmarkGrid;
   const width = Math.max(...grid.map((r) => r.length));
@@ -130,7 +134,7 @@ export function renderTopHeader(p: HeaderRenderParams): string[] {
 
   const col2Lines = [
     `${accentTitle}${brand.displayName} ${brand.version}${STYLE.reset}${spin}`,
-    `${softWhite}${p.cwdShort}${STYLE.reset}${branchText}`,
+    `${softWhite}${ellipsizeStart(p.cwdShort, 30)}${STYLE.reset}${branchText}`,
     `${labelColor}Session:${STYLE.reset} ${mutedGray}${p.sessionId.slice(0, 14)}${STYLE.reset}`,
     `${labelColor}Ready:${STYLE.reset}   ${mutedGray}${p.readyProvidersCount} provider${p.readyProvidersCount === 1 ? "" : "s"}${p.hasAgentsMd ? " · AGENTS.md" : ""}${STYLE.reset}`,
     "",

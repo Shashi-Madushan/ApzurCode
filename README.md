@@ -7,7 +7,39 @@
 
 # Apzur Code — Local-First Multi-Provider Coding Agent
 
+<p align="center">
+  <img src="docs/images/tui-welcome.svg" alt="Apzur Code startup screen with the apzur wordmark, model, mode and context" width="860">
+</p>
+
 **Apzur Code** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
+
+---
+
+## Screenshots
+
+These are captured from the real TUI running against a scripted local provider (`scripts/screenshots/run.sh`), so they show actual output, not mock-ups.
+
+**Startup.** The wordmark header is drawn with truecolor half-blocks, next to the active model, permission mode, context budget and compaction setting.
+
+<p align="center"><img src="docs/images/tui-logo.svg" alt="The Apzur Code terminal wordmark" width="420"></p>
+
+**Edit, verify, report.** Tool calls appear as cards with their duration, and edits show a unified diff.
+
+<img src="docs/images/tui-conversation.svg" alt="A finished turn: read_file, edit_file with a diff, bash, then the final report" width="860">
+
+**Permission prompt.** Mutating tools that are not auto-approved stop for a decision: `y` once, `a` for the session, `n` to deny.
+
+<img src="docs/images/tui-permission.svg" alt="Permission Required modal for bash(bun run lint)" width="860">
+
+**Slash commands.** Type `/` for the command menu, or `@` to mention files and folders.
+
+<img src="docs/images/tui-slash-menu.svg" alt="Slash command menu listing 17 commands" width="860">
+
+**Narrow terminals.** Below 74 columns the header collapses to a two-line bar and the footer shortens its hints.
+
+<img src="docs/images/tui-narrow.svg" alt="Compact header and short footer in a 70 column terminal" width="560">
+
+Regenerate them after UI changes with `scripts/screenshots/run.sh` (needs `bun` and `python3`).
 
 ---
 
@@ -58,7 +90,7 @@ apzur router [status|probe [provider/model]|reset]
 
 ## 2. Architecture & How It Works
 
-Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent-loop.ts`) via a typed `EventBus` (`src/core/events.ts`).
+Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent.ts`) via a typed `EventBus` (`src/core/events.ts`).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -166,7 +198,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 - **`manual`:** Prompts via a floating modal (`←/→` + `Enter`, or `y`/`a`/`n`) before every mutating tool call.
 - **`accept-edits` (default):** Auto-approves `write_file`, `edit_file`, and `memory_write`; prompts for `bash` (unless allowed by rules).
 - **`auto`:** Auto-approves workspace edits and safe read-only shell commands; prompts for other shell commands.
-- **Checkpoints (`/rewind`):** Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.apzur/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
+- **Checkpoints (`/rewind`):** In a git repo, files changed by `bash` (edited, deleted or newly created) are also restored or removed. Before `write_file` or `edit_file` touches disk, original file bytes (or non-existence) are snapshotted under `~/.apzur/checkpoints/<session-id>/` so `/rewind` cleanly restores modified files and removes newly created ones.
 
 ---
 
@@ -276,8 +308,8 @@ cli-agent/
 ├── bin/apzur.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
-│   ├── core/                   # agent-loop.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
-│   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, rate-limiter.ts, router.ts
+│   ├── core/                   # agent.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
+│   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, ledger.ts, planner.ts, router.ts
 │   ├── tools/                  # read-file, write-file, edit-file, glob, grep, bash, memory-write, permissions, checkpoints, registry
 │   ├── session/                # store.ts (JSONL DAG + delete), tree.ts, project-memory.ts
 │   ├── context/                # token-counter.ts, pruner.ts, compaction-prompt.ts, compactor.ts
