@@ -7,10 +7,12 @@ import { DOCS_DIR, QUESTION_FORMAT, STAGES, questionsFile, stageById } from "./s
 export interface AidlcHost {
   root: string;
   runStage(prompt: string): Promise<{ aborted: boolean }>;
-  ask(question: string): Promise<string | null>;
+  ask(question: string, info?: AskInfo): Promise<string | null>;
   say(text: string): void;
   setWriteScope?(scope: string[] | null): void;
 }
+
+export type AskInfo = { type: "questions"; title: string; file: string } | { type: "gate"; title: string; file: string };
 
 export interface AidlcResult {
   completed: boolean;
@@ -173,7 +175,7 @@ async function answerQuestions(host: AidlcHost, task: AidlcTask, state: AidlcSta
     const text = readIfExists(file);
     if (text === null || !hasUnanswered(text)) return true;
     appendAudit(host.root, { heading: `${step.label}: questions`, response: `Waiting for answers in ${step.questions}` });
-    const reply = await host.ask(`Please answer the questions in ${step.questions} (fill in each [Answer]: tag), then reply "done".`);
+    const reply = await host.ask(`Please answer the questions in ${step.questions} (fill in each [Answer]: tag), then reply "done".`, { type: "questions", title: step.label, file: step.questions });
     if (reply === null) return cancelled(host, step.label);
     appendAudit(host.root, { heading: `${step.label}: questions answered`, input: reply });
     const note = "The user answered the questions file. Read it, check for contradictions or vague answers (add follow-up questions with empty [Answer]: tags if needed), then finish the step output.";
@@ -224,7 +226,7 @@ async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step
       return "done";
     }
 
-    const reply = await host.ask(`${step.label} is ready for review: ${step.output}\nReply "approve" to continue, or describe the changes you want. Esc cancels the run.`);
+    const reply = await host.ask(`${step.label} is ready for review: ${step.output}\nReply "approve" to continue, or describe the changes you want. Esc cancels the run.`, { type: "gate", title: step.label, file: step.output });
     if (reply === null) {
       cancelled(host, step.label);
       return "aborted";

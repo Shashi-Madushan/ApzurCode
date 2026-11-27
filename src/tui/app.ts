@@ -31,6 +31,10 @@ import {
 import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
 import { buildSuggestionPopup } from "./suggestion-popup.ts";
 import { runAidlc, type AidlcHost } from "../aidlc/driver.ts";
+import { applyAnswers, openQuestions } from "../aidlc/questions.ts";
+import { buildAidlcBox, createGateModal, createQuestionsModal, handleAidlcKey } from "./aidlc-panel.ts";
+import { existsSync as fileExists, readFileSync as readTextFile, writeFileSync as writeTextFile } from "node:fs";
+import { join as joinPath } from "node:path";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { dockOverlay, hitAt, PANEL_CHROME_ROWS, panelGeometry, type OverlayBox, type PanelGeometry } from "./modals.ts";
 import {
@@ -398,8 +402,33 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         root: opts.workspaceRoot,
         runStage: (prompt) => agent.runTurn(prompt),
         setWriteScope: (scope) => agent.setWriteScope(scope),
-        ask: (question) =>
+        ask: (question, info) =>
           new Promise<string | null>((resolve) => {
+            const close = (reply: string | null, echo?: string) => {
+              activeModal = null;
+              if (reply === null) blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
+              else blocks.push({ kind: "user", text: echo ?? reply });
+              resolve(reply);
+              scheduleRender();
+            };
+            if (info?.type === "gate") {
+              blocks.push({ kind: "system", text: `? ${question.split("\n")[0]}` });
+              activeModal = createGateModal(info.title, [`${info.title} is ready for review`, info.file], (reply) => close(reply));
+              scheduleRender();
+              return;
+            }
+            if (info?.type === "questions") {
+              const file = joinPath(opts.workspaceRoot, info.file);
+              const open = fileExists(file) ? openQuestions(readTextFile(file, "utf8")) : [];
+              if (open.length > 0) {
+                activeModal = createQuestionsModal(info.title, info.file, open, (reply, answers) => {
+                  if (reply !== null && answers) writeTextFile(file, applyAnswers(readTextFile(file, "utf8"), answers));
+                  close(reply, reply === null ? undefined : `answered ${open.length} question(s) in ${info.file}`);
+                });
+                scheduleRender();
+                return;
+              }
+            }
             blocks.push({ kind: "system", text: `? ${question}` });
             pendingAnswer = resolve;
             cancelAidlcAsk = () => resolve(null);
@@ -567,6 +596,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       else if (activeModal.kind === "permission") box = buildPermissionBox(activeModal, cols, permissions.getMode());
       else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, maxBody);
       else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, maxBody, store.sessionId);
+      else if (activeModal.kind === "aidlc") box = buildAidlcBox(activeModal, cols);
       if (box) {
         lastPanel = { box, geom: panelGeometry(box, dockEnd, maxBody) };
         finalFrame = dockOverlay(frame, cols, dockEnd, maxBody, box);
@@ -601,6 +631,12 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
     const handleModalKey = async (ev: KeyEvent) => {
       if (!activeModal) return;
+
+      if (activeModal.kind === "aidlc") {
+        if (handleAidlcKey(activeModal, ev) === "closed") activeModal = null;
+        scheduleRender();
+        return;
+      }
 
       if (activeModal.kind === "permission") {
         const outcomes: Array<"once" | "session" | "deny"> = ["once", "session", "deny"];
@@ -832,6 +868,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         if (!hit) return;
         if (activeModal.kind === "permission" && hit.action) {
           await handleModalKey({ type: "char", text: hit.action === "once" ? "y" : hit.action === "session" ? "a" : "n" });
+        } else if (activeModal.kind === "aidlc" && !activeModal.typing) {
+          activeModal.selectedIdx = hit.index;
+          await handleModalKey({ type: "enter" });
         } else if (activeModal.kind === "picker") {
           activeModal.selectedIdx = hit.index;
           await handleModalKey({ type: "enter" });

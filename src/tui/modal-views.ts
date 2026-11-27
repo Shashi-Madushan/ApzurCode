@@ -3,6 +3,7 @@ import type { PermissionMode } from "../core/types.ts";
 import type { PermissionRequest } from "../tools/permissions.ts";
 import { formatRelativeAge } from "./format.ts";
 import type { OverlayBox, PanelHit } from "./modals.ts";
+import type { AidlcModal } from "./aidlc-panel.ts";
 import type { ProviderManagerState } from "./provider-modal.ts";
 import { STYLE, wrapLine } from "./screen.ts";
 
@@ -24,6 +25,7 @@ export type ActiveModal =
       selectedIdx: number;
       resolve: (ans: "once" | "session" | "deny") => void;
     }
+  | AidlcModal
   | {
       kind: "providers";
       state: ProviderManagerState;
