@@ -35,6 +35,8 @@ export interface LimitsConfig {
     maxConsecutiveCompactions: number;
     /** Max output tokens for the compaction summary model call */
     summaryMaxTokens: number;
+    /** Promote durable notes extracted at compaction into project memory */
+    consolidateMemory: boolean;
     /** Recent messages protected from Tier 1 deterministic pruning */
     prunerRecentProtectCount: number;
     /** Aged tool outputs longer than this are truncated by Tier 1 pruner */
@@ -51,6 +53,10 @@ export interface LimitsConfig {
     maxMemoryLines: number;
     /** Max bytes loaded from project MEMORY.md */
     maxMemoryBytes: number;
+    /** Max notes kept on the shared task board */
+    maxSharedEntries: number;
+    /** Max characters of one shared task board note */
+    maxSharedValueChars: number;
     /** Max lines loaded from ~/.apzur/AGENTS.md */
     maxGlobalInstructionsLines: number;
     /** Max bytes loaded from ~/.apzur/AGENTS.md */
@@ -144,6 +150,7 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     preserveRecentMinMessages: 4,
     maxConsecutiveCompactions: 2,
     summaryMaxTokens: 3000,
+    consolidateMemory: true,
     prunerRecentProtectCount: 6,
     prunerAgedOutputMaxChars: 2000,
     prunerAgedOutputKeepChars: 400,
@@ -153,6 +160,8 @@ export const DEFAULT_LIMITS: LimitsConfig = {
   memory: {
     maxMemoryLines: 200,
     maxMemoryBytes: 25 * 1024,
+    maxSharedEntries: 50,
+    maxSharedValueChars: 500,
     maxGlobalInstructionsLines: 300,
     maxGlobalInstructionsBytes: 32 * 1024,
     maxRepoInstructionsLines: 400,

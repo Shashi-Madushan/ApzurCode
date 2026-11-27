@@ -290,6 +290,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         const nodeId = String(val);
         store.setLeafId(nodeId);
         agent.resetContextMetrics();
+        agent.reloadSharedMemory();
         blocks.push({ kind: "system", text: `Switched session HEAD to node ${nodeId}.` });
         activeModal = null;
       },

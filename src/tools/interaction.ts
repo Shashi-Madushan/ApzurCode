@@ -87,12 +87,15 @@ export const todoWriteTool: ToolDefinition = {
     },
     required: ["todos"],
   },
-  async execute(args) {
+  async execute(args, ctx) {
     const todos = Array.isArray(args.todos) ? (args.todos as Array<{ content?: string; status?: string }>) : [];
     if (todos.length === 0) return { ok: false, output: "Error: todos must be a non-empty array." };
     const mark: Record<string, string> = { pending: "[ ]", in_progress: "[~]", completed: "[x]" };
     const lines = todos.map((t) => `${mark[t.status ?? "pending"] ?? "[ ]"} ${String(t.content ?? "").trim()}`);
     const done = todos.filter((t) => t.status === "completed").length;
-    return { ok: true, output: `Todos (${done}/${todos.length} done)\n${lines.join("\n")}` };
+    const rendered = `Todos (${done}/${todos.length} done)\n${lines.join("\n")}`;
+    // Kept on the agent so the list survives context compaction.
+    if (ctx.todos) ctx.todos.current = rendered;
+    return { ok: true, output: rendered };
   },
 };

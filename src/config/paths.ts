@@ -94,8 +94,14 @@ export function getProjectSettingsPath(workspaceRoot: string): string {
   return join(getProjectDir(workspaceRoot), "settings.json");
 }
 
-export function getSubagentLogsDir(): string {
-  return join(getAppHome(), "subagent-logs");
+/** Agent-written notes about the user that apply in every project (written with `memory_write` `scope: "user"`). */
+export function getUserMemoryPath(): string {
+  return join(getAppHome(), "USER.md");
+}
+
+/** Transcripts of subagents, grouped by the session that spawned them. */
+export function getSubagentLogsDir(sessionId?: string): string {
+  return join(getAppHome(), "subagent-logs", ...(sessionId ? [sessionId] : []));
 }
 
 export function getGlobalProfilesDir(): string {

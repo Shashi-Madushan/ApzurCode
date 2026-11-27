@@ -31,6 +31,7 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       compactThresholdRatio: limits.compaction.compactThresholdRatio,
       preserveRecentRatio: limits.compaction.preserveRecentRatio,
       maxConsecutiveCompactions: limits.compaction.maxConsecutiveCompactions,
+      consolidateMemory: limits.compaction.consolidateMemory,
     },
     permissions: {
       allow: [
@@ -87,6 +88,7 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         compactThresholdRatio: mergedLimits.compaction.compactThresholdRatio,
         preserveRecentRatio: mergedLimits.compaction.preserveRecentRatio,
         maxConsecutiveCompactions: mergedLimits.compaction.maxConsecutiveCompactions,
+        consolidateMemory: mergedLimits.compaction.consolidateMemory,
       },
       permissions: {
         allow: src.permissions?.allow

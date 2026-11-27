@@ -11,6 +11,7 @@ import { grepTool } from "./grep.ts";
 import { memoryWriteTool } from "./memory-write.ts";
 import type { PermissionEngine } from "./permissions.ts";
 import { readFileTool } from "./read-file.ts";
+import { sharedMemoryTool } from "./shared-memory.ts";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./types.ts";
 import { taskTool } from "./task.ts";
 import { webFetchTool } from "./web-fetch.ts";
@@ -28,6 +29,7 @@ export class ToolRegistry {
       grepTool,
       bashTool,
       memoryWriteTool,
+      sharedMemoryTool,
       multiEditTool,
       listDirTool,
       bashOutputTool,

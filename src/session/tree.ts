@@ -43,6 +43,36 @@ function entryToMessage(entry: SessionEntry): ChatMessage | null {
   return null;
 }
 
+/**
+ * A crash between an assistant tool-call and its results leaves `tool_calls` with no
+ * matching `tool` messages, which OpenAI-compatible APIs reject on the next request.
+ * Synthesise an explicit interrupted result for every unanswered call.
+ */
+function repairOrphanedToolCalls(messages: ChatMessage[]): ChatMessage[] {
+  const answered = new Set<string>();
+  for (const msg of messages) {
+    if (msg.role === "tool" && msg.toolCallId) answered.add(msg.toolCallId);
+  }
+  const out: ChatMessage[] = [];
+  for (const msg of messages) {
+    out.push(msg);
+    if (msg.role !== "assistant" || !msg.toolCalls?.length) continue;
+    for (const tc of msg.toolCalls) {
+      if (answered.has(tc.id)) continue;
+      out.push({
+        role: "tool",
+        toolCallId: tc.id,
+        toolName: tc.name,
+        content: "[No result was recorded: the agent was interrupted before this tool ran]",
+        isError: true,
+        metadata: { repairedOrphan: true },
+      });
+      answered.add(tc.id);
+    }
+  }
+  return out;
+}
+
 export function reconstructActiveMessages(store: SessionStore): ChatMessage[] {
   const path = store.getAncestors();
   if (path.length === 0) return [];
@@ -77,7 +107,7 @@ export function reconstructActiveMessages(store: SessionStore): ChatMessage[] {
     const msg = entryToMessage(entry);
     if (msg) messages.push(msg);
   }
-  return messages;
+  return repairOrphanedToolCalls(messages);
 }
 
 export function renderSessionTree(store: SessionStore): TreeRenderLine[] {
@@ -110,6 +140,10 @@ export function renderSessionTree(store: SessionStore): TreeRenderLine[] {
       return `tool(${p.toolName ?? "?"}) ${p.isError ? "ERR" : "OK"}`;
     }
     if (e.type === "compaction") return "[COMPACTION SUMMARY]";
+    if (e.type === "shared_memory") {
+      const p = e.payload as { op?: string; key?: string; agent?: string };
+      return `[shared ${p.op ?? "set"}] ${p.key ?? "?"} (${p.agent ?? "?"})`;
+    }
     if (e.type === "model_change") {
       const p = e.payload as { providerId?: string; modelId?: string };
       return `[model -> ${p.providerId}/${p.modelId}]`;

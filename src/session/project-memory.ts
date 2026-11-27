@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DEFAULT_LIMITS, type LimitsConfig } from "../config/limits.ts";
-import { getGlobalAgentsMdPath, getProjectMemoryPath } from "../config/paths.ts";
+import { getGlobalAgentsMdPath, getProjectMemoryPath, getUserMemoryPath } from "../config/paths.ts";
 
 const INSTRUCTION_FILENAMES = ["AGENTS.md", "AGENT.md", "agents.md", "agent.md", "CLAUDE.md"];
 
@@ -20,7 +20,7 @@ export function capText(raw: string, maxLines: number, maxBytes: number, keep: "
   return text;
 }
 
-function readCappedFile(
+export function readCappedFile(
   filePath: string,
   maxLines: number,
   maxBytes: number,
@@ -50,6 +50,8 @@ export interface LoadedProjectContext {
   globalInstructions: string | null;
   repoInstructions: string | null;
   repoInstructionsPath: string | null;
+  userMemory: string | null;
+  userMemoryPath: string;
   autoMemory: string | null;
   autoMemoryPath: string;
 }
@@ -73,6 +75,9 @@ export function loadProjectMemory(
       )
     : null;
 
+  const userMemoryPath = getUserMemoryPath();
+  const userMemory = readCappedFile(userMemoryPath, memoryLimits.maxMemoryLines, memoryLimits.maxMemoryBytes, "tail");
+
   const autoMemoryPath = getProjectMemoryPath(workspaceRoot);
   const autoMemory = readCappedFile(
     autoMemoryPath,
@@ -85,6 +90,8 @@ export function loadProjectMemory(
     globalInstructions,
     repoInstructions,
     repoInstructionsPath,
+    userMemory,
+    userMemoryPath,
     autoMemory,
     autoMemoryPath,
   };

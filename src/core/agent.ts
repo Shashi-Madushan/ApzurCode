@@ -1,5 +1,7 @@
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
+import { updateMemory } from "../memory/memory-store.ts";
+import { SharedMemory } from "../memory/shared-memory.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import type { ModelSpec } from "../providers/types.ts";
 import type { ModelRouter } from "../providers/router.ts";
@@ -32,6 +34,8 @@ export interface AgentDeps {
   checkpoints: CheckpointManager;
   profiles?: Map<string, AgentProfile>;
   limiter?: Semaphore;
+  /** Shared task board; created from the root store when omitted and inherited by children. */
+  shared?: SharedMemory;
   askUser?: (question: string) => Promise<string>;
 }
 
@@ -44,6 +48,8 @@ export interface AgentOptions {
   parent?: Agent;
   name?: string;
   description?: string;
+  /** Session whose log directory receives this agent's transcript (defaults to its own store). */
+  logSessionId?: string;
 }
 
 export interface AgentResult extends SubAgentOutcome {
@@ -90,12 +96,16 @@ export class Agent {
   private activeAbort: AbortController | null = null;
   private totalSessionTokens = 0;
   private fileState = new Map<string, number>();
+  private memoryStale = false;
+  private sharedSeen = 0;
+  private todoState = { current: "" };
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
       ...deps,
       profiles: deps.profiles ?? loadProfiles(deps.config.workspaceRoot),
       limiter: deps.limiter ?? new Semaphore(deps.config.limits.agent.maxParallelSubAgents),
+      shared: deps.shared ?? new SharedMemory(deps.store),
     };
     this.options = opts;
     this.profile = opts.profile ?? MAIN_PROFILE;
@@ -109,6 +119,7 @@ export class Agent {
       router: this.deps.router,
       store: this.deps.store,
       checkpoints: this.deps.checkpoints,
+      consolidator: (notes, signal) => this.consolidateMemoryNotes(notes, signal),
     });
     this.cwd = opts.cwd ?? deps.config.workspaceRoot;
     this.activeModelRef = initialModelRef ?? deps.registry.getPrimaryRef();
@@ -156,6 +167,17 @@ export class Agent {
 
   reloadProjectMemory(): void {
     this.systemPrompt = this.buildPrompt();
+    this.memoryStale = false;
+  }
+
+  get sharedMemory(): SharedMemory {
+    return this.deps.shared!;
+  }
+
+  /** Rebuilds the task board after a /tree HEAD switch, so it matches the conversation. */
+  reloadSharedMemory(): void {
+    this.deps.shared!.reload();
+    this.sharedSeen = 0;
   }
 
   addTokens(n: number): void {
@@ -220,6 +242,7 @@ export class Agent {
         parentEvents: this.deps.events,
         parent: this,
         description: overrides.description,
+        logSessionId: this.options.logSessionId ?? this.deps.store.sessionId,
       }
     );
   }
@@ -294,9 +317,10 @@ export class Agent {
       result.finalText = `${result.finalText.slice(0, cap)}\n... [report truncated: ${result.finalText.length - cap} chars omitted]`;
     }
     this.options.parent?.addTokens(tokens);
-    if (!result.ok && !result.aborted) {
-      const logPath = this.dumpTranscript();
-      if (logPath) result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
+    // Keep every subagent transcript, grouped under the session that spawned it.
+    const logPath = this.dumpTranscript();
+    if (!result.ok && !result.aborted && logPath) {
+      result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
     }
 
     parentEvents?.emit({
@@ -311,13 +335,63 @@ export class Agent {
 
   private dumpTranscript(): string | undefined {
     try {
-      const dir = getSubagentLogsDir();
+      const dir = getSubagentLogsDir(this.options.logSessionId ?? this.deps.store.sessionId);
       mkdirSync(dir, { recursive: true });
       const file = join(dir, `${this.name}-${Date.now()}.jsonl`);
       writeFileSync(file, this.deps.store.getAllEntries().map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
       return file;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Promotes durable notes extracted at compaction into project memory, through the
+   * normal memory permission (prompted once per compaction outside auto mode).
+   */
+  private async consolidateMemoryNotes(notes: string[], signal: AbortSignal): Promise<string | null> {
+    if (!this.deps.config.compaction.consolidateMemory) return "memory consolidation is disabled";
+    const perm = await this.deps.permissions.check(
+      {
+        toolName: "memory_write",
+        mutating: true,
+        summary: `Persist ${notes.length} durable note(s) from compaction into project memory`,
+        ruleKey: "memory_write(compaction)",
+      },
+      undefined,
+      signal
+    );
+    if (!perm.allowed) return perm.reason ?? "memory consolidation was denied";
+    for (const note of notes) {
+      try {
+        await updateMemory("project", this.deps.config.workspaceRoot, this.deps.config.limits.memory, {
+          kind: "append",
+          section: "Consolidated",
+          notes: [note],
+        });
+      } catch {
+        return "the memory file could not be written";
+      }
+    }
+    return null;
+  }
+
+  /** After compaction the prompt is rebuilt anyway, so it is safe to fold in memory and todos. */
+  private afterCompaction(): void {
+    this.reloadProjectMemory();
+    if (this.todoState.current) {
+      this.pendingNotes.push(`[System] Todo list carried across compaction:\n${this.todoState.current}`);
+    }
+  }
+
+  /** Queues task-board entries written by other agents since this agent last looked. */
+  private injectSharedMemory(): void {
+    const shared = this.deps.shared!;
+    const changes = shared.changesSince(this.name, this.sharedSeen);
+    this.sharedSeen = shared.currentVersion();
+    if (changes.length > 0) {
+      const lines = changes.map((e) => `- ${e.key}: ${e.value} (by ${e.agent})`);
+      this.pendingNotes.push(`[Shared task memory — notes posted by other agents on this task]\n${lines.join("\n")}`);
     }
   }
 
@@ -339,7 +413,7 @@ export class Agent {
       if (!result.compacted || !result.payload) {
         return result.thrashingError ?? result.message ?? "Session is already compact.";
       }
-      this.reloadProjectMemory();
+      this.afterCompaction();
       return `Compacted context: ${result.payload.preTokens} -> ${result.payload.postTokens} tokens.`;
     } finally {
       this.activeAbort = null;
@@ -358,6 +432,9 @@ export class Agent {
     const controller = new AbortController();
     this.activeAbort = controller;
     const { events, config, store } = this.deps;
+    // Memory written last turn is folded in here: one prompt-prefix change per turn
+    // instead of one per step, so the provider cache survives the rest of the turn.
+    if (this.memoryStale) this.reloadProjectMemory();
     events.emit({ type: "turn_start", prompt: userPrompt });
 
     const envTag = buildDynamicTurnContext(this.cwd);
@@ -379,6 +456,7 @@ export class Agent {
           return { finalText, steps, aborted: true };
         }
         steps++;
+        this.injectSharedMemory();
         const isLastStep = steps === maxSteps;
         if (isLastStep && maxSteps > 1) {
           this.pendingNotes.push(
@@ -401,7 +479,7 @@ export class Agent {
           events.emit({ type: "error", message: prepared.error });
           break;
         }
-        if (prepared.compacted) this.reloadProjectMemory();
+        if (prepared.compacted) this.afterCompaction();
 
         const requestMessages: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...prepared.messages];
         if (this.pendingNotes.length > 0) {
@@ -514,6 +592,8 @@ export class Agent {
               askUser: this.depth === 0 ? this.deps.askUser : undefined,
               getPermissionMode: () => this.deps.permissions.getMode(),
               setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
+              sharedMemory: this.deps.shared,
+              todos: this.todoState,
               spawnSubAgent: canSpawn
                 ? async (req) => {
                     try {
@@ -537,7 +617,7 @@ export class Agent {
             this.deps.permissions
           );
 
-          if (tc.name === "memory_write" && result.ok) this.reloadProjectMemory();
+          if (tc.name === "memory_write" && result.ok) this.memoryStale = true;
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -647,7 +727,7 @@ export class Agent {
         reason: "overflow",
       });
       if (!res.compacted) throw err;
-      this.reloadProjectMemory();
+      this.afterCompaction();
       const compacted: ChatMessage[] = [{ role: "system", content: this.systemPrompt }, ...reconstructActiveMessages(store)];
       return this.streamWithOverflowRecovery(compacted, modelSpec, signal, toolsEnabled, toolTokens, true);
     }

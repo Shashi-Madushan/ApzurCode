@@ -48,6 +48,7 @@ export type SessionEntryType =
   | "tool_result"
   | "compaction"
   | "model_change"
+  | "shared_memory"
   | "checkpoint_ref";
 
 export interface SessionEntry<T = unknown> {
@@ -69,6 +70,8 @@ export interface AgentConfig {
     compactThresholdRatio: number;
     preserveRecentRatio: number;
     maxConsecutiveCompactions: number;
+    /** Promote durable notes extracted at compaction into project memory (through the permission engine) */
+    consolidateMemory: boolean;
   };
   permissions: {
     allow: string[];

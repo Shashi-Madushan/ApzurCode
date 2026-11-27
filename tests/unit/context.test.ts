@@ -187,6 +187,87 @@ describe("compaction", () => {
     }));
 });
 
+describe("memory consolidation at compaction", () => {
+  const summaryText =
+    "## Session Intent\nbuild a thing\n\n## Durable Project Memory\n- Router pins only clear at cache breaks\n- Eviction is fair per section\n\n## Current State & Exact Next Step\nship it";
+
+  function consolidationHarness(root: string, consolidator?: (notes: string[]) => Promise<string | null>) {
+    const h = compactionHarness(root);
+    const mgr = new ContextManager({ ...h, consolidator });
+    return { ...h, mgr };
+  }
+
+  test("durable notes are extracted from the summary, persisted and stripped from the working set", () =>
+    withTmp(async (root) => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => sse(summaryText)) as unknown as typeof fetch;
+      try {
+        const captured: string[] = [];
+        const h = consolidationHarness(root, async (notes) => {
+          captured.push(...notes);
+          return null;
+        });
+        fillSession(h.store, 3);
+        const res = await h.mgr.compact({
+          systemPrompt: "sys",
+          toolTokens: 0,
+          modelRef: { providerId: "mock", modelId: "m1" },
+          signal: new AbortController().signal,
+          reason: "manual",
+        });
+        expect(res.compacted).toBe(true);
+        expect(captured).toEqual(["Router pins only clear at cache breaks", "Eviction is fair per section"]);
+        expect(res.payload!.summary).not.toContain("Durable Project Memory");
+        expect(res.payload!.summary).toContain("build a thing");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }));
+
+  test("a declined consolidation keeps the durable section in the summary", () =>
+    withTmp(async (root) => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => sse(summaryText)) as unknown as typeof fetch;
+      try {
+        const h = consolidationHarness(root, async () => "denied by the user");
+        fillSession(h.store, 3);
+        const res = await h.mgr.compact({
+          systemPrompt: "sys",
+          toolTokens: 0,
+          modelRef: { providerId: "mock", modelId: "m1" },
+          signal: new AbortController().signal,
+          reason: "manual",
+        });
+        expect(res.compacted).toBe(true);
+        expect(res.payload!.summary).toContain("Durable Project Memory");
+        expect(res.payload!.summary).toContain("Router pins only clear at cache breaks");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }));
+
+  test("without a consolidator (flag off) the summary is unchanged", () =>
+    withTmp(async (root) => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => sse(summaryText)) as unknown as typeof fetch;
+      try {
+        const h = consolidationHarness(root);
+        fillSession(h.store, 3);
+        const res = await h.mgr.compact({
+          systemPrompt: "sys",
+          toolTokens: 0,
+          modelRef: { providerId: "mock", modelId: "m1" },
+          signal: new AbortController().signal,
+          reason: "manual",
+        });
+        expect(res.compacted).toBe(true);
+        expect(res.payload!.summary).toContain("Durable Project Memory");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }));
+});
+
 describe("pruner", () => {
   test("keeps an old error when a later success was a different command", () => {
     const msgs: ChatMessage[] = [

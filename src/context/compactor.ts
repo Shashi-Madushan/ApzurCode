@@ -13,6 +13,7 @@ import {
 } from "./token-counter.ts";
 
 const VERIFIED_HEADER = "## Verified Workspace State (Ground Truth)";
+const DURABLE_HEADER = "## Durable Project Memory";
 const SUMMARY_PREFIX = /^\[Session Compaction Summary[^\]]*\]\s*/;
 
 function serializeMessage(m: ChatMessage): string {
@@ -74,6 +75,29 @@ function buildVerifiedWorkspaceBlock(workspaceRoot: string, checkpoints: Checkpo
   return lines.length > 1 ? lines.join("\n") : "";
 }
 
+/**
+ * Splits the "## Durable Project Memory" section out of a compaction summary so its
+ * notes can be persisted across sessions instead of riding along in the working set.
+ */
+function extractDurableNotes(summary: string): { notes: string[]; text: string } {
+  const lines = summary.split("\n");
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === DURABLE_HEADER.toLowerCase());
+  if (start === -1) return { notes: [], text: summary };
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^##\s/.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  const notes = lines
+    .slice(start + 1, end)
+    .map((l) => l.replace(/^-\s+/, "").trim())
+    .filter((l) => l && l.toLowerCase() !== "none");
+  const text = [...lines.slice(0, start), ...lines.slice(end)].join("\n").trim();
+  return { notes, text };
+}
+
 export interface CompactParams {
   store: SessionStore;
   messages: ChatMessage[];
@@ -88,6 +112,8 @@ export interface CompactParams {
   reason: "auto" | "manual" | "overflow";
   focus?: string;
   signal: AbortSignal;
+  /** Persists the durable notes found in the summary; returns a skip reason or null on success. */
+  consolidate?: (notes: string[]) => Promise<string | null>;
 }
 
 export class ContextCompactor {
@@ -189,7 +215,24 @@ export class ContextCompactor {
     }
 
     const verifiedBlock = buildVerifiedWorkspaceBlock(config.workspaceRoot, checkpoints);
-    const fullSummary = verifiedBlock ? `${summaryText}\n\n${verifiedBlock}` : summaryText;
+
+    // Pull the durable notes out and persist them. When consolidation is off or the
+    // user declines, the section stays in the summary so nothing is silently lost.
+    let workingSummary = summaryText;
+    let consolidationNote = "";
+    if (params.consolidate) {
+      const { notes, text } = extractDurableNotes(summaryText);
+      if (notes.length > 0) {
+        const skipReason = await params.consolidate(notes);
+        if (skipReason === null) {
+          workingSummary = text;
+          consolidationNote = `Promoted ${notes.length} durable note(s) from the summary to project memory.`;
+        } else {
+          consolidationNote = `Memory consolidation skipped: ${skipReason}.`;
+        }
+      }
+    }
+    const fullSummary = workingSummary ? (verifiedBlock ? `${workingSummary}\n\n${verifiedBlock}` : workingSummary) : verifiedBlock;
 
     const postTokens = estimateConversationTokens(
       systemPrompt,
@@ -222,6 +265,7 @@ export class ContextCompactor {
     }
 
     this.events.emit({ type: "compaction_end", preTokens, postTokens, summary: fullSummary });
+    if (consolidationNote) this.events.emit({ type: "info", message: consolidationNote });
     return { compacted: true, payload };
   }
 }

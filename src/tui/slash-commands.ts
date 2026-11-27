@@ -204,8 +204,13 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
     }
     case "/memory": {
       const mem = loadProjectMemory(host.workspaceRoot);
-      const body = existsSync(mem.autoMemoryPath) ? readFileSync(mem.autoMemoryPath, "utf8").slice(0, 1200) : "(empty)";
-      say(`Repo instructions: ${mem.repoInstructionsPath ?? "(none)"}\nMEMORY.md: ${mem.autoMemoryPath}\n\n${body}`);
+      const projectBody = existsSync(mem.autoMemoryPath) ? readFileSync(mem.autoMemoryPath, "utf8").slice(0, 1200) : "(empty)";
+      const userBody = existsSync(mem.userMemoryPath) ? readFileSync(mem.userMemoryPath, "utf8").slice(0, 1200) : "(empty)";
+      say(
+        `Repo instructions: ${mem.repoInstructionsPath ?? "(none)"}\n` +
+          `USER.md: ${mem.userMemoryPath}\n${userBody}\n` +
+          `MEMORY.md: ${mem.autoMemoryPath}\n${projectBody}`
+      );
       return false;
     }
     case "/init": {

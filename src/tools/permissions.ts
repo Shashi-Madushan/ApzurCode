@@ -1,5 +1,5 @@
 import type { AgentConfig, PermissionMode } from "../core/types.ts";
-import { hasShellMeta, isSafeReadOnlyBash } from "./bash-policy.ts";
+import { commandTouchesSensitivePath, hasShellMeta, isSafeReadOnlyBash } from "./bash-policy.ts";
 
 export type PermissionDecision = "allow" | "deny" | "prompt";
 
@@ -70,9 +70,13 @@ export class PermissionEngine {
       return "allow";
     }
     const chained = req.toolName === "bash" && Boolean(rawCommand && hasShellMeta(rawCommand));
+    // A wildcard rule like bash(git diff*) must never auto-approve a command that
+    // names a secret (e.g. `git diff --no-index ~/.ssh/id_rsa`): it prompts instead.
+    const sensitive = req.toolName === "bash" && Boolean(rawCommand && commandTouchesSensitivePath(rawCommand));
     for (const rule of this.allowRules) {
       // Never allow wildcard bash rules (e.g. bash(ls*)) to auto-approve chained/redirected commands
       if (chained && rule.includes("*")) continue;
+      if (sensitive && rule.includes("*")) continue;
       if (matchGlob(rule, req.ruleKey)) return "allow";
     }
 

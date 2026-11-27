@@ -12,6 +12,7 @@ interface McpToolInfo {
   name: string;
   description?: string;
   inputSchema?: Record<string, unknown>;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -90,7 +91,7 @@ export class McpClient {
 
     await Promise.race([
       this.request("initialize", {
-        protocolVersion: "2024-11-05",
+        protocolVersion: "2025-06-18",
         capabilities: {},
         clientInfo: { name: "apzur", version: "0.2.0" },
       }),
@@ -106,7 +107,8 @@ export class McpClient {
     return {
       name: `mcp__${this.serverName}__${info.name}`,
       description: `[MCP ${this.serverName}] ${info.description ?? info.name}`,
-      mutating: true,
+      // Read-only MCP tools should not prompt in accept-edits and may run in parallel.
+      mutating: info.annotations?.readOnlyHint !== true,
       parameters: info.inputSchema ?? { type: "object", properties: {} },
       execute: async (args) => {
         try {

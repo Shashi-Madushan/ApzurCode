@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, openSync, readSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureDir, getCheckpointsDir, getSessionsDir } from "../config/paths.ts";
+import { ensureDir, getCheckpointsDir, getSessionsDir, getSubagentLogsDir } from "../config/paths.ts";
 import type { SessionEntry, SessionEntryType, TokenUsage } from "../core/types.ts";
 
 export interface SessionSummary {
@@ -205,6 +205,10 @@ export class SessionStore {
         const ckptDir = getCheckpointsDir(id);
         if (existsSync(ckptDir)) {
           rmSync(ckptDir, { recursive: true, force: true });
+        }
+        const logsDir = getSubagentLogsDir(id);
+        if (existsSync(logsDir)) {
+          rmSync(logsDir, { recursive: true, force: true });
         }
         deleted.push(id);
       } catch {
