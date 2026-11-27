@@ -30,6 +30,7 @@ import {
 } from "./modal-views.ts";
 import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
 import { buildSuggestionPopup } from "./suggestion-popup.ts";
+import { runAidlc, type AidlcHost } from "../aidlc/driver.ts";
 import { parseRawInput, type KeyEvent } from "./keyparser.ts";
 import { dockOverlay, hitAt, PANEL_CHROME_ROWS, panelGeometry, type OverlayBox, type PanelGeometry } from "./modals.ts";
 import {
@@ -97,6 +98,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let scrollOffset = 0; // 0 = pinned to bottom
   let showDetails = false; // Ctrl+O toggles thinking & verbose tool output
   let isStreaming = false;
+  let aidlcRunning = false;
   let spinnerIdx = 0;
   let gitBranch = getGitBranchSafe(opts.workspaceRoot);
   let lastCwdForBranch = opts.workspaceRoot;
@@ -383,6 +385,28 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     },
     onAgentsMdCreated: () => {
       hasAgentsMd = true;
+    },
+    startAidlc: (request) => {
+      if (aidlcRunning) {
+        blocks.push({ kind: "system", text: "An AI-DLC run is already in progress." });
+        return;
+      }
+      aidlcRunning = true;
+      const host: AidlcHost = {
+        root: opts.workspaceRoot,
+        runStage: (prompt) => agent.runTurn(prompt),
+        ask: askUser,
+        say: (text) => {
+          blocks.push({ kind: "system", text });
+          scheduleRender();
+        },
+      };
+      void runAidlc(host, request || undefined)
+        .catch((err) => blocks.push({ kind: "error", text: (err as Error).message }))
+        .finally(() => {
+          aidlcRunning = false;
+          scheduleRender();
+        });
     },
   };
   const handleSlashCommand = (raw: string): Promise<boolean> => runSlashCommand(raw, slashHost);
@@ -745,6 +769,12 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       if (isStreaming) {
         agent.queueSteering(raw);
         blocks.push({ kind: "user", text: `[steering] ${raw}` });
+        scheduleRender();
+        return;
+      }
+
+      if (aidlcRunning && !raw.startsWith("/")) {
+        blocks.push({ kind: "system", text: "An AI-DLC run is in progress. Wait for the next prompt." });
         scheduleRender();
         return;
       }

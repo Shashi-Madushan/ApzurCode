@@ -299,6 +299,7 @@ describe("slash commands", () => {
       forkSession: () => calls.push("fork"),
       clearSession: () => calls.push("clear"),
       onAgentsMdCreated: () => calls.push("agentsmd"),
+      startAidlc: (r: string) => calls.push(`aidlc:${r}`),
     } as unknown as SlashHost;
     return { host, said, calls, permissions };
   }

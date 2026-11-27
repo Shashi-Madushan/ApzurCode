@@ -177,6 +177,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `/compact [focus]` | Trigger structured context compaction immediately with optional focus guidance |
 | `/context` | Print live token count, effective window, and total session tokens |
 | `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
+| `/aidlc <request>` | Run the built-in AI-DLC workflow (Inception stages with approval gates, state in `aidlc-docs/`); `/aidlc resume` continues a saved run. Progress: [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md) |
 | `/memory` | Show loaded `AGENTS.md`, `USER.md`, and `MEMORY.md` paths and contents |
 | `/init` | Generate a starter `AGENTS.md` in the workspace root |
 | `/clear` | Start a fresh session |
