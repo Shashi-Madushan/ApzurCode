@@ -1,0 +1,72 @@
+import fcntl, os, pty, select, struct, subprocess, sys, termios, time
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+OUT = sys.argv[1]
+WORK = sys.argv[2]
+os.makedirs(OUT, exist_ok=True)
+
+server = subprocess.Popen(["bun", os.path.join(ROOT, "scripts/screenshots/server.ts"), WORK], stdout=subprocess.PIPE, text=True)
+ready = server.stdout.readline().strip()
+assert ready.startswith("READY"), ready
+workspace = ready.split(" ", 1)[1]
+
+
+def session(cols, rows, steps, extra=()):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(workspace)
+        env = dict(os.environ, APZUR_HOME=os.path.join(WORK, "home"), TERM="xterm-256color", COLORTERM="truecolor")
+        os.execvpe("bun", ["bun", os.path.join(ROOT, "bin/apzur.ts"), "--provider", "demo", "-m", "demo-model", *extra], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    buf = bytearray()
+
+    def pump(seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.05)
+            if r:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                buf.extend(data)
+
+    pump(2.5)
+    for kind, arg, wait in steps:
+        if kind == "type":
+            os.write(fd, arg.encode())
+        elif kind == "shot":
+            open(os.path.join(OUT, arg + ".ansi"), "wb").write(bytes(buf))
+        pump(wait)
+    try:
+        os.write(fd, b"\x03\x03")
+    except OSError:
+        pass
+    pump(0.5)
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
+try:
+    session(120, 34, [("shot", "welcome", 0.2)])
+    session(
+        120,
+        34,
+        [
+            ("type", "/", 0.6),
+            ("shot", "slash-menu", 0.1),
+            ("type", "\x15", 0.3),
+            ("type", "add a retry to fetchUser", 0.3),
+            ("type", "\r", 4.0),
+            ("shot", "permission", 0.1),
+            ("type", "y", 3.0),
+            ("shot", "conversation", 0.1),
+        ],
+    )
+    session(70, 28, [("shot", "narrow", 0.2)])
+finally:
+    server.kill()

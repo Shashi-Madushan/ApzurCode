@@ -7,7 +7,39 @@
 
 # Apzur Code — Local-First Multi-Provider Coding Agent
 
+<p align="center">
+  <img src="docs/images/tui-welcome.svg" alt="Apzur Code startup screen with the apzur wordmark, model, mode and context" width="860">
+</p>
+
 **Apzur Code** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
+
+---
+
+## Screenshots
+
+These are captured from the real TUI running against a scripted local provider (`scripts/screenshots/run.sh`), so they show actual output, not mock-ups.
+
+**Startup.** The wordmark header is drawn with truecolor half-blocks, next to the active model, permission mode, context budget and compaction setting.
+
+<p align="center"><img src="docs/images/tui-logo.svg" alt="The Apzur Code terminal wordmark" width="420"></p>
+
+**Edit, verify, report.** Tool calls appear as cards with their duration, and edits show a unified diff.
+
+<img src="docs/images/tui-conversation.svg" alt="A finished turn: read_file, edit_file with a diff, bash, then the final report" width="860">
+
+**Permission prompt.** Mutating tools that are not auto-approved stop for a decision: `y` once, `a` for the session, `n` to deny.
+
+<img src="docs/images/tui-permission.svg" alt="Permission Required modal for bash(bun run lint)" width="860">
+
+**Slash commands.** Type `/` for the command menu, or `@` to mention files and folders.
+
+<img src="docs/images/tui-slash-menu.svg" alt="Slash command menu listing 17 commands" width="860">
+
+**Narrow terminals.** Below 74 columns the header collapses to a two-line bar and the footer shortens its hints.
+
+<img src="docs/images/tui-narrow.svg" alt="Compact header and short footer in a 70 column terminal" width="560">
+
+Regenerate them after UI changes with `scripts/screenshots/run.sh` (needs `bun` and `python3`).
 
 ---
 
