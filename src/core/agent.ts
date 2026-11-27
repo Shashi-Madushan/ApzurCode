@@ -107,6 +107,7 @@ export class Agent {
   private sharedSeen = 0;
   private todoState = { current: "" };
   private writeScope: string[] | null = null;
+  private bashReadOnly = false;
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
@@ -220,8 +221,13 @@ export class Agent {
     this.activeAbort?.abort();
   }
 
-  setWriteScope(scope: string[] | null): void {
+  setWriteScope(scope: string[] | null, bashReadOnly = false): void {
     this.writeScope = scope;
+    this.bashReadOnly = scope !== null && bashReadOnly;
+  }
+
+  getBashReadOnly(): boolean {
+    return this.bashReadOnly || (this.options.parent?.getBashReadOnly() ?? false);
   }
 
   getWriteScope(): string[] | null {
@@ -648,6 +654,7 @@ export class Agent {
               sharedMemory: this.deps.shared,
               todos: this.todoState,
               writeScope: this.getWriteScope() ?? undefined,
+              bashReadOnly: this.getBashReadOnly() || undefined,
               spawnSubAgent: canSpawn
                 ? async (req) => {
                     let wt: Worktree | undefined;

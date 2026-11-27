@@ -21,6 +21,7 @@ export interface AidlcStage {
   rules?: string;
   routing?: string;
   writesCode?: boolean;
+  freeBash?: boolean;
 }
 
 export const DOCS_DIR = "aidlc-docs";
@@ -215,6 +216,7 @@ Every story must be assigned to a unit.`,
     id: "build-and-test",
     title: "Build and Test",
     phase: "construction",
+    freeBash: true,
     gate: true,
     output: `${BUILD}/build-and-test-summary.md`,
     inputs: ["units-generation", "code-generation"],

@@ -401,7 +401,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       const host: AidlcHost = {
         root: opts.workspaceRoot,
         runStage: (prompt) => agent.runTurn(prompt),
-        setWriteScope: (scope) => agent.setWriteScope(scope),
+        setWriteScope: (scope, bashReadOnly) => agent.setWriteScope(scope, bashReadOnly),
         ask: (question, info) =>
           new Promise<string | null>((resolve) => {
             const close = (reply: string | null, echo?: string) => {

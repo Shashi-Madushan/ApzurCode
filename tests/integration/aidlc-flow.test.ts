@@ -24,7 +24,7 @@ describe("AI-DLC over the real agent loop", () => {
       {
         root: world.workspace,
         runStage: (prompt) => world!.agent.runTurn(prompt),
-        setWriteScope: (scope) => world!.agent.setWriteScope(scope),
+        setWriteScope: (scope, bashReadOnly) => world!.agent.setWriteScope(scope, bashReadOnly),
         ask: async (q) => {
           asked.push(q);
           return "approve";
@@ -62,5 +62,28 @@ describe("AI-DLC over the real agent loop", () => {
     const firstRequest = world.provider.requests[0]!;
     expect(firstRequest.system).toContain("Apzur Code");
     expect(String(firstRequest.messages.at(-1)!.content)).toContain("Original request: add a health endpoint");
+  });
+
+  test("a shell write attempt in a documentation stage is refused and creates nothing", async () => {
+    world = createWorld({
+      script: aidlcScript(false, (cur) => (cur.stage.id === "workspace-detection" ? { name: "bash", args: { command: "echo leak > leak.txt" } } : null)),
+      configure: (c) => (c.permissionMode = "accept-edits"),
+    });
+    const res = await runAidlc(
+      {
+        root: world.workspace,
+        runStage: (prompt) => world!.agent.runTurn(prompt),
+        setWriteScope: (scope, bashReadOnly) => world!.agent.setWriteScope(scope, bashReadOnly),
+        ask: async () => "approve",
+        say: () => undefined,
+      },
+      "add a health endpoint"
+    );
+    expect(res.completed).toBe(true);
+    expect(existsSync(join(world.workspace, "leak.txt"))).toBe(false);
+    const refusal = world.provider.requests
+      .flatMap((r) => r.messages)
+      .find((m) => m.role === "tool" && String(m.content).includes("read-only shell commands"));
+    expect(refusal).toBeDefined();
   });
 });

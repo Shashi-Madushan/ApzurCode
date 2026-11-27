@@ -10,7 +10,7 @@ export interface AidlcHost {
   runStage(prompt: string): Promise<{ aborted: boolean }>;
   ask(question: string, info?: AskInfo): Promise<string | null>;
   say(text: string): void;
-  setWriteScope?(scope: string[] | null): void;
+  setWriteScope?(scope: string[] | null, bashReadOnly?: boolean): void;
   auto?: boolean;
 }
 
@@ -161,7 +161,8 @@ export function buildStagePrompt(task: AidlcTask, state: AidlcState, extra?: str
 }
 
 async function runOnce(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep, extra?: string): Promise<boolean> {
-  host.setWriteScope?.(task.stage.writesCode ? null : [DOCS_DIR]);
+  const free = task.stage.writesCode === true;
+  host.setWriteScope?.(free ? null : [DOCS_DIR], !free && !task.stage.freeBash);
   const res = await host.runStage(buildStagePrompt(task, state, extra, step, host.root));
   return !res.aborted;
 }

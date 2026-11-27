@@ -1,6 +1,7 @@
 import { resolve, sep } from "node:path";
 import type { ToolSchema } from "../providers/types.ts";
 import { bashTool } from "./bash.ts";
+import { isSafeReadOnlyBash } from "./bash-policy.ts";
 import { runHookEvent, runHooks } from "./hooks.ts";
 import { bashKillTool, bashOutputTool } from "./background.ts";
 import { editFileTool } from "./edit-file.ts";
@@ -21,6 +22,10 @@ import { writeFileTool } from "./write-file.ts";
 const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file", "multi_edit"]);
 
 function outOfWriteScope(name: string, args: Record<string, unknown>, ctx: ToolExecutionContext): string | null {
+  if (ctx.bashReadOnly && name === "bash" && !isSafeReadOnlyBash(String(args.command ?? ""), ctx.workspaceRoot, ctx.cwd)) {
+    const dirs = ctx.writeScope?.join(", ") ?? "the allowed folder";
+    return `Blocked: this stage may only run read-only shell commands (ls, cat, head, tail, wc, rg, find, git status/diff/log) with no pipes, redirects or writes. Use write_file to create files in ${dirs}.`;
+  }
   if (!ctx.writeScope || !FILE_WRITE_TOOLS.has(name)) return null;
   const target = resolve(ctx.cwd, String(args.path ?? ""));
   const allowed = ctx.writeScope.map((dir) => resolve(ctx.workspaceRoot, dir));
@@ -120,11 +125,14 @@ export class ToolRegistry {
         ? `bash(${String(parsedArgs.command ?? "").trim()})`
         : `${name}(${String(parsedArgs.path ?? "*")})`;
 
-    const perm = await permissions.check(
-      { toolName: name, mutating: tool.mutating, summary, ruleKey, agentName: ctx.agentName },
-      name === "bash" ? String(parsedArgs.command ?? "") : undefined,
-      ctx.signal
-    );
+    const verifiedReadOnly = ctx.bashReadOnly === true && name === "bash";
+    const perm: { allowed: boolean; reason?: string } = verifiedReadOnly
+      ? { allowed: true }
+      : await permissions.check(
+          { toolName: name, mutating: tool.mutating, summary, ruleKey, agentName: ctx.agentName },
+          name === "bash" ? String(parsedArgs.command ?? "") : undefined,
+          ctx.signal
+        );
 
     if (!perm.allowed) {
       return { ok: false, output: perm.reason ?? `Permission denied for ${summary}.` };

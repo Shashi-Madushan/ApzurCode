@@ -14,7 +14,7 @@ function setup() {
   process.env.APZUR_HOME = join(root, ".home");
   const config = createDefaultConfig(root);
   config.permissionMode = "accept-edits";
-  const ctx = (writeScope?: string[]) => ({
+  const ctx = (writeScope?: string[], bashReadOnly?: boolean) => ({
     workspaceRoot: root,
     cwd: root,
     setCwd: () => undefined,
@@ -24,6 +24,7 @@ function setup() {
     signal: new AbortController().signal,
     fileState: new Map<string, number>(),
     writeScope,
+    bashReadOnly,
   });
   return { root, ctx, registry: new ToolRegistry(), permissions: new PermissionEngine(config), cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -50,10 +51,35 @@ describe("write scope", () => {
     }
   });
 
+  test("read-only bash: reading works, anything that could write is refused", async () => {
+    const t = setup();
+    try {
+      writeFileSync(join(t.root, "a.txt"), "hello\n");
+      const run = (command: string, readOnly: boolean) =>
+        t.registry.execute("bash", JSON.stringify({ command }), t.ctx(["aidlc-docs"], readOnly), t.permissions);
+      const ok = await run("cat a.txt", true);
+      expect(ok.ok).toBe(true);
+      expect(ok.output).toContain("hello");
+      for (const command of ["echo hi > out.txt", "cat a.txt | tee b.txt", "touch c.txt", "rm a.txt", "mkdir -p src && ls", "find . -delete", "git commit -am x", "cat ../outside.txt"]) {
+        const res = await run(command, true);
+        expect(res.ok).toBe(false);
+        expect(res.output).toContain("read-only shell commands");
+      }
+      expect(existsSync(join(t.root, "out.txt"))).toBe(false);
+      expect(existsSync(join(t.root, "b.txt"))).toBe(false);
+      expect(existsSync(join(t.root, "c.txt"))).toBe(false);
+      expect(existsSync(join(t.root, "a.txt"))).toBe(true);
+      const free = await run("touch c.txt", false);
+      expect(free.output).not.toContain("read-only shell commands");
+    } finally {
+      t.cleanup();
+    }
+  });
+
   test("the driver restricts documentation stages, frees code generation, and clears the scope at the end", async () => {
     const root = mkdtempSync(join(tmpdir(), "scope-drv-"));
-    const scopes: Array<{ stage: string; scope: string[] | null }> = [];
-    let current: string[] | null = [];
+    const scopes: Array<{ stage: string; scope: string[] | null; bash: boolean }> = [];
+    let current: { scope: string[] | null; bash: boolean } = { scope: [], bash: false };
     const write = (rel: string, text: string) => {
       mkdirSync(dirname(join(root, rel)), { recursive: true });
       writeFileSync(join(root, rel), text);
@@ -62,10 +88,10 @@ describe("write scope", () => {
       await runAidlc(
         {
           root,
-          setWriteScope: (s) => (current = s),
+          setWriteScope: (scope, bash) => (current = { scope, bash: bash ?? false }),
           runStage: async (prompt) => {
             const stage = STAGES.find((s) => prompt.includes(`# AI-DLC stage: ${s.title} (`))!;
-            scopes.push({ stage: stage.id, scope: current });
+            scopes.push({ stage: stage.id, ...current });
             const unit = /, unit: ([a-z0-9-]+)/.exec(prompt)?.[1];
             const at = (p: string) => (unit ? p.replaceAll("{unit}", unit) : p);
             if (prompt.includes("part 1: planning")) write(at(stage.plan!.output), "- [x] s\n");
@@ -77,11 +103,11 @@ describe("write scope", () => {
         },
         "x"
       );
-      const byStage = (id: string) => scopes.filter((s) => s.stage === id).map((s) => s.scope);
-      expect(byStage("requirements-analysis")[0]).toEqual(["aidlc-docs"]);
-      expect(byStage("code-generation").every((s) => s === null)).toBe(true);
-      expect(byStage("build-and-test")[0]).toEqual(["aidlc-docs"]);
-      expect(current).toBeNull();
+      const byStage = (id: string) => scopes.filter((s) => s.stage === id);
+      expect(byStage("requirements-analysis")[0]).toMatchObject({ scope: ["aidlc-docs"], bash: true });
+      expect(byStage("code-generation").every((s) => s.scope === null && !s.bash)).toBe(true);
+      expect(byStage("build-and-test")[0]).toMatchObject({ scope: ["aidlc-docs"], bash: false });
+      expect(current).toEqual({ scope: null, bash: false });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

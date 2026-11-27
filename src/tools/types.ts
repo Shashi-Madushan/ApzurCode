@@ -31,6 +31,8 @@ export interface ToolExecutionContext {
   todos?: { current: string };
   /** Workspace-relative folders the file-editing tools may write in; absent means unrestricted. */
   writeScope?: string[];
+  /** When true, bash may only run commands the read-only policy accepts (no pipes, redirects or writes). */
+  bashReadOnly?: boolean;
 }
 
 export interface SubAgentRequest {

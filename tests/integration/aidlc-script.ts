@@ -32,9 +32,14 @@ function writesFor(cur: Task, withQuestions: boolean): Array<{ path: string; con
   return cur.stage.id === "code-generation" ? [{ path: "src/health.ts", content: "export const health = () => ({ ok: true });\n" }, doc] : [doc];
 }
 
-export function aidlcScript(withQuestions = false) {
+export function aidlcScript(withQuestions = false, probe?: (cur: Task) => { name: string; args: Record<string, unknown> } | null) {
   return (req: RecordedRequest): ScriptedReply => {
     const cur = currentTask(req)!;
+    const attempt = probe?.(cur) ?? null;
+    if (attempt) {
+      if (cur.results === 0) return { toolCalls: [attempt] };
+      cur.results -= 1;
+    }
     const writes = writesFor(cur, withQuestions);
     if (cur.results >= writes.length) return { text: `${cur.stage.title} written.`, usage: { prompt: 40, completion: 5 } };
     return { toolCalls: [{ name: "write_file", args: writes[cur.results]! }] };

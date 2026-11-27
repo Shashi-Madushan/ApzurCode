@@ -101,7 +101,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
           root: params.workspaceRoot,
           auto: true,
           runStage: (prompt) => agent.runTurn(prompt),
-          setWriteScope: (scope) => agent.setWriteScope(scope),
+          setWriteScope: (scope, bashReadOnly) => agent.setWriteScope(scope, bashReadOnly),
           ask: async (_question, info) => autoReply(info),
           say: (text) => process.stderr.write(`${text}\n`),
         },
