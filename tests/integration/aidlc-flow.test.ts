@@ -51,6 +51,7 @@ describe("AI-DLC over the real agent loop", () => {
       {
         root: world.workspace,
         runStage: (prompt) => world!.agent.runTurn(prompt),
+        setWriteScope: (scope) => world!.agent.setWriteScope(scope),
         ask: async (q) => {
           asked.push(q);
           return "approve";

@@ -9,6 +9,7 @@ export interface AidlcHost {
   runStage(prompt: string): Promise<{ aborted: boolean }>;
   ask(question: string): Promise<string | null>;
   say(text: string): void;
+  setWriteScope?(scope: string[] | null): void;
 }
 
 export interface AidlcResult {
@@ -156,6 +157,7 @@ export function buildStagePrompt(task: AidlcTask, state: AidlcState, extra?: str
 }
 
 async function runOnce(host: AidlcHost, task: AidlcTask, state: AidlcState, step: AidlcStep, extra?: string): Promise<boolean> {
+  host.setWriteScope?.(task.stage.writesCode ? null : [DOCS_DIR]);
   const res = await host.runStage(buildStagePrompt(task, state, extra, step, host.root));
   return !res.aborted;
 }
@@ -257,6 +259,14 @@ function enterConstruction(host: AidlcHost, state: AidlcState): void {
 }
 
 export async function runAidlc(host: AidlcHost, request?: string): Promise<AidlcResult> {
+  try {
+    return await runLoop(host, request);
+  } finally {
+    host.setWriteScope?.(null);
+  }
+}
+
+async function runLoop(host: AidlcHost, request?: string): Promise<AidlcResult> {
   let state = loadState(host.root);
   if (!state) {
     if (!request?.trim()) {

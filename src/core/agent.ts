@@ -106,6 +106,7 @@ export class Agent {
   private memoryStale = false;
   private sharedSeen = 0;
   private todoState = { current: "" };
+  private writeScope: string[] | null = null;
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
@@ -217,6 +218,14 @@ export class Agent {
 
   abort(): void {
     this.activeAbort?.abort();
+  }
+
+  setWriteScope(scope: string[] | null): void {
+    this.writeScope = scope;
+  }
+
+  getWriteScope(): string[] | null {
+    return this.writeScope ?? this.options.parent?.getWriteScope() ?? null;
   }
 
   spawn(profileOrName: AgentProfile | string, overrides: SpawnOverrides = {}): Agent {
@@ -638,6 +647,7 @@ export class Agent {
               setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
               sharedMemory: this.deps.shared,
               todos: this.todoState,
+              writeScope: this.getWriteScope() ?? undefined,
               spawnSubAgent: canSpawn
                 ? async (req) => {
                     let wt: Worktree | undefined;

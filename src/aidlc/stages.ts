@@ -19,6 +19,7 @@ export interface AidlcStage {
   perUnit?: boolean;
   requires?: string;
   rules?: string;
+  writesCode?: boolean;
 }
 
 export const DOCS_DIR = "aidlc-docs";
@@ -198,6 +199,7 @@ Every story must be assigned to a unit.`,
     title: "Code Generation",
     phase: "construction",
     perUnit: true,
+    writesCode: true,
     gate: true,
     output: `${unitDir}/code/code-summary.md`,
     inputs: ["requirements-analysis", "user-stories", "application-design", "units-generation", "functional-design", "nfr-requirements", "nfr-design", "infrastructure-design"],

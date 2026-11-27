@@ -397,6 +397,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       const host: AidlcHost = {
         root: opts.workspaceRoot,
         runStage: (prompt) => agent.runTurn(prompt),
+        setWriteScope: (scope) => agent.setWriteScope(scope),
         ask: (question) =>
           new Promise<string | null>((resolve) => {
             blocks.push({ kind: "system", text: `? ${question}` });
