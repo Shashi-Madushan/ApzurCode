@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="624" height="562" viewBox="0 0 624 562" role="img" aria-label="apzur — narrow terminal">
+<svg xmlns="http://www.w3.org/2000/svg" width="624" height="562" viewBox="0 0 624 562" role="img" aria-label="azli — narrow terminal">
 <rect width="624" height="562" rx="10" fill="#0f1218" stroke="#2a3140"/>
 <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
-<text x="312" y="24" fill="#6b7686" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" text-anchor="middle">apzur — narrow terminal</text>
+<text x="312" y="24" fill="#6b7686" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" text-anchor="middle">azli — narrow terminal</text>
 <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14">
 <text x="26.4" y="53" fill="rgb(56,158,250)" textLength="134.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Apzur Code 0.2.0</text>
 <text x="169.2" y="53" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>

@@ -67,19 +67,26 @@ export GROQ_API_KEY="your-key"
 export OPENROUTER_API_KEY="your-key"
 
 # Launch the full-screen interactive TUI
-bun run bin/apzur.ts
+bun run bin/azli.ts
 # or with Node 22+:
-node bin/apzur.ts
+node bin/azli.ts
+```
+
+To run it as `azli` from anywhere, link it once from the repo root (needs `bun` on your `PATH`, since the entry point uses a bun shebang):
+
+```bash
+npm link
+azli
 ```
 
 You can also add custom OpenAI-compatible endpoints interactively inside the TUI using `/provider add`.
 
 ### CLI Flags & Headless Mode
 ```bash
-apzur [options]
-apzur -p "<prompt>" [--output-format text|json|stream-json]
-apzur providers [list|refresh]
-apzur router [status|probe [provider/model]|reset]
+azli [options]
+azli -p "<prompt>" [--output-format text|json|stream-json]
+azli providers [list|refresh]
+azli router [status|probe [provider/model]|reset]
 ```
 
 | Flag | Description |
@@ -230,8 +237,8 @@ The full list is in `src/providers/catalog.ts`: 50 providers. Enabled by default
 - **Credentials:** Resolved from environment variables first, or saved in `~/.apzur/credentials.json` (`0600`). Several keys per provider are supported: `GROQ_API_KEY=key1,key2`. Use your own keys and respect each provider's terms; catalog entries with restrictions carry a `tosNote`.
 - **Auto routing:** the default model is `auto`. Apzur Code picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
 - **Limits:** a persistent ledger (`~/.apzur/router-state.json`) tracks requests and tokens per model and key for the minute and the UTC day, learns real limits from provider headers and error bodies, and uses cooldowns that grow with repeated failures. Routes whose limits cannot fit the prompt are skipped without a request.
-- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `apzur router probe` (or `/router probe`) tests each model.
-- **Visibility:** `/router` and `apzur router status` show every route with state, remaining quota, cache hit rate and which route is serving. `apzur router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
+- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `azli router probe` (or `/router probe`) tests each model.
+- **Visibility:** `/router` and `azli router status` show every route with state, remaining quota, cache hit rate and which route is serving. `azli router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
 
 ---
 
@@ -313,7 +320,7 @@ All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits l
 
 ```text
 cli-agent/
-├── bin/apzur.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
+├── bin/azli.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
 │   ├── core/                   # agent.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
@@ -341,4 +348,4 @@ bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 
 ## Naming and migration
 
-Apzur Code is the product name; the commands are `apzur` and `apz`. Config lives in `~/.apzur` (override with `APZUR_HOME`). On first run an existing `~/.forge` folder is copied over, and `FORGE_HOME`, per-project `.forge/` and `.forgeignore` are still honoured as fallbacks.
+Apzur Code is the product name; the command is `azli` (`apzur` still works as an alias). Config lives in `~/.apzur` (override with `APZUR_HOME`). On first run an existing `~/.forge` folder is copied over, and `FORGE_HOME`, per-project `.forge/` and `.forgeignore` are still honoured as fallbacks.

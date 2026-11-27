@@ -20,7 +20,7 @@ export interface BrandConfig {
 }
 
 export const BRAND: BrandConfig = {
-  commandName: "apzur",
+  commandName: "azli",
   displayName: "Apzur Code",
   version: "0.2.0",
   welcomeMessage: "Type a task, use @ to mention files/folders in your current directory, or / for commands.",
