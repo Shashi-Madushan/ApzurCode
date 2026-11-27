@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { taskOutputTool, taskTool } from "../../src/tools/task.ts";
 import type { ToolExecutionContext } from "../../src/tools/types.ts";
 
 const home = mkdtempSync(join(tmpdir(), "apzur-wt-home-"));
-process.env.APZUR_HOME = home;
+const previousHome = process.env.APZUR_HOME;
 const repo = mkdtempSync(join(tmpdir(), "apzur-wt-repo-"));
 const sh = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 sh("init", "-q");
@@ -18,7 +18,13 @@ writeFileSync(join(repo, "a.txt"), "one\n");
 sh("add", ".");
 sh("commit", "-qm", "init");
 
+beforeAll(() => {
+  process.env.APZUR_HOME = home;
+});
+
 afterAll(() => {
+  if (previousHome === undefined) delete process.env.APZUR_HOME;
+  else process.env.APZUR_HOME = previousHome;
   rmSync(repo, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 });

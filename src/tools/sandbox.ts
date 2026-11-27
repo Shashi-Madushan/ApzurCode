@@ -24,10 +24,15 @@ function seatbeltProfile(writable: string[]): string {
   return `(version 1)(allow default)(deny file-write*)(allow file-write* ${allow} (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`;
 }
 
+let probed: boolean | undefined;
+
 export function sandboxAvailable(platform: string = process.platform): boolean {
-  if (platform === "darwin") return has("sandbox-exec");
-  if (platform === "linux") return has("bwrap");
-  return false;
+  if (platform !== process.platform) return false;
+  if (probed !== undefined) return probed;
+  const tool = platform === "darwin" ? "sandbox-exec" : platform === "linux" ? "bwrap" : "";
+  if (!tool || !has(tool)) return (probed = false);
+  const spec = wrapInSandbox({ command: "/bin/sh", args: ["-c", "exit 0"] }, [process.cwd()], platform);
+  return (probed = spec ? spawnSync(spec.command, spec.args, { stdio: "ignore" }).status === 0 : false);
 }
 
 export function wrapInSandbox(

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -24,26 +24,28 @@ export class LockTimeoutError extends Error {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+type Staleness = { state: "gone" } | { state: "live" } | { state: "stale"; holder: string };
+
 /** A held lock is stale when its owner is gone or it is far older than any write should take. */
-function lockIsStale(lockPath: string): boolean {
+function inspectLock(lockPath: string): Staleness {
   let holder: string;
   try {
     holder = readFileSync(lockPath, "utf8");
   } catch {
-    return true; // vanished between calls: let the caller retry
+    return { state: "gone" };
   }
   const pid = Number(holder.split(/\s/, 1)[0]);
   if (Number.isInteger(pid) && pid !== process.pid) {
     try {
       process.kill(pid, 0);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ESRCH") return true;
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") return { state: "stale", holder };
     }
   }
   try {
-    return Date.now() - statSync(lockPath).mtimeMs > STALE_AFTER_MS;
+    return Date.now() - statSync(lockPath).mtimeMs > STALE_AFTER_MS ? { state: "stale", holder } : { state: "live" };
   } catch {
-    return true;
+    return { state: "gone" };
   }
 }
 
@@ -64,13 +66,23 @@ async function acquire(lockPath: string, timeoutMs: number): Promise<void> {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }
 
-    if (lockIsStale(lockPath)) {
-      // Renaming is atomic: when several waiters find the same stale lock, exactly one
-      // of them removes it, and nobody can remove a lock that a live process just took.
+    const seen = inspectLock(lockPath);
+    if (seen.state === "gone") continue;
+    if (seen.state === "stale") {
+      // Rename is atomic, so one waiter wins. If what it moved is not the lock it inspected,
+      // a live process took a fresh lock in between: put that lock back.
       const junk = `${lockPath}.stale-${randomBytes(4).toString("hex")}`;
       try {
         renameSync(lockPath, junk);
-        unlinkSync(junk);
+        if (readFileSync(junk, "utf8") === seen.holder) {
+          unlinkSync(junk);
+        } else {
+          try {
+            linkSync(junk, lockPath);
+          } finally {
+            unlinkSync(junk);
+          }
+        }
       } catch {
         // another waiter broke it first
       }

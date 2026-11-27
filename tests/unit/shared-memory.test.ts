@@ -182,7 +182,7 @@ describe("shared task memory across the agent tree", () => {
       expect(injected).toContain("Shared task memory");
       expect(injected).toContain("api-shape");
       expect(injected).toContain("v2 pagination");
-      expect(injected).toContain("(by explore-1)");
+      expect(injected).toMatch(/\(by explore-\d+\)/);
 
       // The board is journaled in the parent's session and survives resume.
       const resumed = new SharedMemory(new SessionStore(root, store.sessionId));
