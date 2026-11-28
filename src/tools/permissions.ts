@@ -122,7 +122,7 @@ export class PermissionEngine {
     }
 
     if (!this.promptFn) {
-      return { allowed: false, reason: `Permission required for ${req.summary} in non-interactive mode.` };
+      return { allowed: false, reason: `Permission required for ${req.summary} in non-interactive mode. Rerun with --allow "${req.ruleKey}" or --permission-mode auto to permit it.` };
     }
 
     const answer = await new Promise<"once" | "session" | "deny" | "aborted">((resolve) => {

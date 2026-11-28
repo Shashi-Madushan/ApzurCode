@@ -98,6 +98,13 @@ Checked the turn loop (steps, steering, stop hook, verify, subagents) and every 
 
 Left as is: `/rewind` restores files but not the conversation.
 
+## Third pass: routing, AI-DLC and the normal flow
+
+- **Routing:** only the first byte had a timeout. A provider that sent one chunk and then went quiet (common on free tiers) hung the turn until Esc. A stream that sends nothing for 90 s (`router.streamIdleTimeoutMs`) is now dropped and the request fails over, with the partial reply reset.
+- **AI-DLC:** `/aidlc <new request>` was ignored whenever `aidlc-docs/aidlc-state.md` existed. After a finished run it printed "complete" again and did nothing, so a second run needed a manual delete. Now a finished run is moved to `aidlc-docs-<time>/` and the new one starts; an unfinished run is kept and the user is told to resume it or move it. `/aidlc resume` on a finished run says it is complete.
+- **AI-DLC:** stopping a stage with Esc ended the run with no message. Every stop now says where it stopped and to type `/aidlc resume`, once.
+- **Headless:** the checks ran silently, failovers were not shown, and text from separate steps ran together on one line. `Verifying`, the result and `Switched from ... to ...` now go to stderr, and each step's text starts on a new line. A command denied for lack of permission now says which `--allow` rule would permit it.
+
 ## Plan
 
 Four phases, each shippable on its own. Sizes: S under half a day, M about a day.

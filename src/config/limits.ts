@@ -109,6 +109,8 @@ export interface LimitsConfig {
     failoverBudgetMs: number;
     /** Abort an attempt that produced no first byte within this time */
     firstByteTimeoutMs: number;
+    /** Abort an attempt whose stream sends nothing for this long after it started */
+    streamIdleTimeoutMs: number;
     /** Daily headroom fraction below which a cache break may rebalance off the pinned route */
     rebalanceHeadroom: number;
     /** Max route attempts per request */
@@ -192,6 +194,7 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     modelDiscoveryTimeoutMs: 8000,
     failoverBudgetMs: 45_000,
     firstByteTimeoutMs: 60_000,
+    streamIdleTimeoutMs: 90_000,
     rebalanceHeadroom: 0.1,
     maxRouteAttempts: 12,
   },

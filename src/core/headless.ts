@@ -50,6 +50,8 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
 
   const events = new EventBus();
   let hadError = false;
+  let textPrinted = false;
+  let textBreak = false;
   let cachedTokens = 0;
   let totalTokens = 0;
   const toolLog: Array<{ name: string; ok: boolean; durationMs: number }> = [];
@@ -64,9 +66,16 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
     if (params.outputFormat === "stream-json") {
       process.stdout.write(JSON.stringify(ev) + "\n");
     } else if (params.outputFormat === "text") {
-      if (ev.type === "text_delta") process.stdout.write(ev.text);
+      if (ev.type === "text_delta") {
+        process.stdout.write(textBreak ? `\n${ev.text}` : ev.text);
+        textBreak = false;
+        textPrinted = true;
+      }
+      if ((ev.type === "tool_call_start" || ev.type === "info" || ev.type === "warning") && textPrinted) textBreak = true;
       if (ev.type === "error") process.stderr.write(`Error: ${ev.message}\n`);
       if (ev.type === "warning") process.stderr.write(`Warning: ${ev.message}\n`);
+      if (ev.type === "info") process.stderr.write(`${ev.message}\n`);
+      if (ev.type === "failover") process.stderr.write(`Switched from ${ev.from} to ${ev.to} (${ev.reason})\n`);
     }
   });
 

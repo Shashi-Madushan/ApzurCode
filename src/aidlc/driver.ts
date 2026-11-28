@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { appendAudit } from "./audit.ts";
 import { loadOverride } from "./overrides.ts";
@@ -215,7 +215,7 @@ async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step
     if (!existsSync(join(host.root, step.output))) {
       if (!(await runOnce(host, task, state, step, `The output file ${step.output} does not exist. Write it now.`))) return "aborted";
       if (!existsSync(join(host.root, step.output))) {
-        host.say(`${step.label} did not produce ${step.output}. Stopping; run /aidlc resume to retry.`);
+        host.say(`${step.label} did not produce ${step.output}.`);
         return "aborted";
       }
     }
@@ -239,7 +239,7 @@ async function runStep(host: AidlcHost, task: AidlcTask, state: AidlcState, step
     if (approved) return "done";
     extra = `The user reviewed ${step.output} and requested changes. Update the files, then finish.\nUser feedback: ${reply}`;
   }
-  host.say(`${step.label} reached the revision limit. Run /aidlc resume to continue.`);
+  host.say(`${step.label} reached the revision limit.`);
   return "aborted";
 }
 
@@ -271,8 +271,32 @@ export async function runAidlc(host: AidlcHost, request?: string): Promise<Aidlc
   }
 }
 
+function isComplete(state: AidlcState): boolean {
+  return state.units.length > 0 && !nextTask(state);
+}
+
+function archiveDocs(root: string): string {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  let target = `${DOCS_DIR}-${stamp}`;
+  for (let n = 2; existsSync(join(root, target)); n++) target = `${DOCS_DIR}-${stamp}-${n}`;
+  renameSync(join(root, DOCS_DIR), join(root, target));
+  return target;
+}
+
 async function runLoop(host: AidlcHost, request?: string): Promise<AidlcResult> {
   let state = loadState(host.root);
+  const wanted = request?.trim();
+  if (state && wanted && wanted !== state.request) {
+    if (!isComplete(state)) {
+      host.say(`An AI-DLC run is still open: "${state.request}". Type /aidlc resume to continue it, or move ${DOCS_DIR}/ away to start a new one.`);
+      return { completed: false };
+    }
+    host.say(`The finished run "${state.request}" was moved to ${archiveDocs(host.root)}/.`);
+    state = null;
+  } else if (state && !wanted && isComplete(state)) {
+    host.say(`The AI-DLC run "${state.request}" is already complete. Start a new one with /aidlc <request>.`);
+    return { completed: false };
+  }
   if (!state) {
     if (!request?.trim()) {
       host.say("Usage: /aidlc <request>   (no AI-DLC run found to resume)");
@@ -300,7 +324,10 @@ async function runLoop(host: AidlcHost, request?: string): Promise<AidlcResult> 
       host.say(`AI-DLC · ${taskLabel(task)} skipped${decision.reason ? ` — ${decision.reason}` : ""}`);
       continue;
     }
-    if ((await runTask(host, task, state)) === "aborted") return { completed: false, stoppedAt: task.key };
+    if ((await runTask(host, task, state)) === "aborted") {
+      host.say(`AI-DLC stopped at ${taskLabel(task)}. Type /aidlc resume to continue.`);
+      return { completed: false, stoppedAt: task.key };
+    }
     state.stages[task.key] = "done";
     saveState(host.root, state);
   }

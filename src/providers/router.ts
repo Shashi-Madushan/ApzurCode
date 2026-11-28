@@ -209,11 +209,19 @@ export class ModelRouter {
           const onParentAbort = () => ctl.abort();
           signal.addEventListener("abort", onParentAbort, { once: true });
           let timedOut = false;
+          let stalled = false;
           const firstByteMs = c.provider.timeoutMs ?? limits.firstByteTimeoutMs;
           let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
             timedOut = true;
             ctl.abort();
           }, firstByteMs);
+          const armIdle = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+              stalled = true;
+              ctl.abort();
+            }, limits.streamIdleTimeoutMs);
+          };
           let usageTokens = 0;
           let contentSeen = false;
           let finish: string | undefined;
@@ -231,10 +239,9 @@ export class ModelRouter {
             };
             let first = true;
             for await (const event of client.streamChat(req, ctl.signal)) {
+              armIdle();
               if (first) {
                 first = false;
-                if (timer) clearTimeout(timer);
-                timer = undefined;
                 if (needReset) {
                   needReset = false;
                   yield { ref: c.target, event: { type: "route_reset" } };
@@ -268,9 +275,11 @@ export class ModelRouter {
             if (timer) clearTimeout(timer);
             this.ledger.release(lease, usageTokens || undefined);
             if (signal.aborted) throw err;
-            const effective = timedOut
-              ? new Error(`no response within ${Math.round((c.provider.timeoutMs ?? limits.firstByteTimeoutMs) / 1000)}s from ${id}`)
-              : err;
+            const effective = stalled
+              ? new Error(`stream from ${id} stalled: nothing received for ${Math.round(limits.streamIdleTimeoutMs / 1000)}s`)
+              : timedOut
+                ? new Error(`no response within ${Math.round((c.provider.timeoutMs ?? limits.firstByteTimeoutMs) / 1000)}s from ${id}`)
+                : err;
             lastError = effective;
             if (contentSeen) needReset = true;
             const cls = classifyError(effective);

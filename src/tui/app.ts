@@ -424,7 +424,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           new Promise<string | null>((resolve) => {
             const close = (reply: string | null, echo?: string) => {
               activeModal = null;
-              if (reply === null) blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
+              if (reply === null) blocks.push({ kind: "system", text: "AI-DLC run cancelled." });
               else blocks.push({ kind: "user", text: echo ?? reply });
               resolve(reply);
               scheduleRender();
@@ -972,7 +972,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             pendingAnswer = null;
             cancelAidlcAsk();
             cancelAidlcAsk = null;
-            blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
+            blocks.push({ kind: "system", text: "AI-DLC run cancelled." });
           }
           scheduleRender();
           continue;
