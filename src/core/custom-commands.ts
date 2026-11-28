@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { reportProblem } from "./problems.ts";
 import { getGlobalCommandsDir, getProjectDir } from "../config/paths.ts";
 
 export const BUILTIN_COMMANDS: Record<string, string> = {
@@ -15,8 +16,8 @@ export function loadCustomCommands(workspaceRoot: string): Map<string, string> {
       if (!file.endsWith(".md")) continue;
       try {
         commands.set(file.replace(/\.md$/, ""), readFileSync(join(dir, file), "utf8").trim());
-      } catch {
-        continue;
+      } catch (err) {
+        reportProblem("commands", `Command file ${join(dir, file)} could not be read and was skipped`, err);
       }
     }
   }

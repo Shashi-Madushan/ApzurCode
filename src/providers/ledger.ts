@@ -1,3 +1,4 @@
+import { reportCorruptFile, reportProblem } from "../core/problems.ts";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { getRouterStatePath } from "../config/paths.ts";
@@ -432,8 +433,8 @@ export class Ledger {
       const tmp = `${this.path}.tmp`;
       writeFileSync(tmp, JSON.stringify(state, null, 1), "utf8");
       renameSync(tmp, this.path);
-    } catch {
-      return;
+    } catch (err) {
+      reportProblem("quota-ledger", `Quota usage could not be saved to ${this.path}; limits are tracked only for this run`, err);
     }
   }
 
@@ -451,8 +452,8 @@ export class Ledger {
       for (const [id, h] of Object.entries(state.hits ?? {})) this.hits.set(id, h.filter((ts) => ts > now - DAY));
       for (const [k, v] of Object.entries(state.learned ?? {})) this.learned.set(k, v);
       for (const [k, v] of Object.entries(state.toolModes ?? {})) this.toolModes.set(k, v);
-    } catch {
-      return;
+    } catch (err) {
+      reportCorruptFile("quota-ledger", this.path, err, "Quota history starts fresh.");
     }
   }
 }

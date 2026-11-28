@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { reportProblem } from "./problems.ts";
 import { getWorktreesDir } from "../config/paths.ts";
 
 const run = promisify(execFile);
@@ -37,12 +38,20 @@ export async function createWorktree(workspaceRoot: string, id: string): Promise
 }
 
 export async function finishWorktree(wt: Worktree, keepAlways = false): Promise<WorktreeOutcome> {
-  const status = await git(wt.path, ["status", "--porcelain"]).catch(() => "");
-  const ahead = (await git(wt.path, ["rev-list", `${wt.base}..HEAD`]).catch(() => "")).trim();
-  const changed = status.length > 0 || ahead.length > 0;
+  let status = "";
+  let ahead = "";
+  let unknown = false;
+  try {
+    status = await git(wt.path, ["status", "--porcelain"]);
+    ahead = (await git(wt.path, ["rev-list", `${wt.base}..HEAD`])).trim();
+  } catch (err) {
+    unknown = true;
+    reportProblem("worktree", `Could not inspect ${wt.path}; it was kept so no work is lost`, err);
+  }
+  const changed = unknown || status.length > 0 || ahead.length > 0;
   if (!changed && !keepAlways) {
-    await git(wt.repoRoot, ["worktree", "remove", "--force", wt.path]).catch(() => undefined);
-    await git(wt.repoRoot, ["branch", "-D", wt.branch]).catch(() => undefined);
+    await git(wt.repoRoot, ["worktree", "remove", "--force", wt.path]).catch((err) => reportProblem("worktree", `Could not remove ${wt.path}`, err));
+    await git(wt.repoRoot, ["branch", "-D", wt.branch]).catch((err) => reportProblem("worktree", `Could not delete branch ${wt.branch}`, err));
     return { kept: false, path: wt.path, branch: wt.branch, summary: "no changes; worktree removed" };
   }
   const stat = await git(wt.path, ["diff", "--stat", "HEAD"]).catch(() => "");

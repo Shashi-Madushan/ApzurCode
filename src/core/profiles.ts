@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { reportProblem } from "./problems.ts";
 import { getGlobalProfilesDir, getProjectProfilesDir } from "../config/paths.ts";
 import type { ProviderModelRef } from "./types.ts";
 
@@ -132,8 +133,8 @@ export function loadProfiles(workspaceRoot: string): Map<string, AgentProfile> {
       try {
         const parsed = parseProfileFile(readFileSync(join(dir, file), "utf8"), file.replace(/\.md$/, ""));
         if (parsed && parsed.name !== "main") profiles.set(parsed.name, parsed);
-      } catch {
-        continue;
+      } catch (err) {
+        reportProblem("profiles", `Agent profile ${join(dir, file)} could not be read and was skipped`, err);
       }
     }
   }

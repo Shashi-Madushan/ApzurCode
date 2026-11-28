@@ -1,3 +1,4 @@
+import { reportCorruptFile } from "../core/problems.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -83,7 +84,8 @@ export class ProviderRegistry {
         knownBuiltins: defaults.knownBuiltins,
         cachedModels: parsed.cachedModels ?? {},
       };
-    } catch {
+    } catch (err) {
+      reportCorruptFile("providers", filePath, err, "Default providers are used instead.");
       return createDefaultProvidersFile();
     }
   }

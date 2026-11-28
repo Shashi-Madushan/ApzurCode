@@ -1,3 +1,4 @@
+import { reportProblem } from "../core/problems.ts";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, openSync, readSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -62,7 +63,10 @@ export class SessionStore {
   private loadFromDisk(): void {
     const raw = readFileSync(this.filePath, "utf8");
     const lines = raw.split(/\r?\n/);
-    for (const line of lines) {
+    let skipped = 0;
+    let lastIndex = lines.length - 1;
+    while (lastIndex > 0 && !lines[lastIndex]!.trim()) lastIndex--;
+    for (const [index, line] of lines.entries()) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       try {
@@ -73,9 +77,10 @@ export class SessionStore {
           this.leafId = entry.id;
         }
       } catch {
-        // Crash-safe: ignore a truncated trailing JSONL line
+        if (index !== lastIndex) skipped++;
       }
     }
+    if (skipped > 0) reportProblem("session", `${skipped} unreadable line(s) in ${this.filePath} were skipped; parts of the history may be missing`);
   }
 
   append<T>(type: SessionEntryType, payload: T, usage?: TokenUsage): SessionEntry<T> {

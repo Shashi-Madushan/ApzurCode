@@ -1,3 +1,4 @@
+import { reportProblem } from "./problems.ts";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { getUsageLogPath } from "../config/paths.ts";
@@ -17,8 +18,8 @@ export function recordUsage(rec: UsageRecord, path: string = getUsageLogPath()):
   try {
     ensureDir(dirname(path));
     appendFileSync(path, `${JSON.stringify(rec)}\n`, "utf8");
-  } catch {
-    // accounting must never break a turn
+  } catch (err) {
+    reportProblem("usage", `Token usage could not be written to ${path}`, err);
   }
 }
 

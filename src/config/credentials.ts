@@ -1,3 +1,4 @@
+import { reportCorruptFile } from "../core/problems.ts";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ensureDir, getCredentialsPath } from "./paths.ts";
@@ -11,7 +12,8 @@ function readCredentials(): CredentialMap {
   if (!existsSync(path)) return {};
   try {
     return JSON.parse(readFileSync(path, "utf8")) as CredentialMap;
-  } catch {
+  } catch (err) {
+    reportCorruptFile("credentials", path, err, "Saved API keys are not loaded; add them again.");
     return {};
   }
 }

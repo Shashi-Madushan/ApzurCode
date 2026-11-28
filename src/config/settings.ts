@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { AgentConfig, HooksConfig, McpServerConfig, PermissionMode } from "../core/types.ts";
 import { DEFAULT_LIMITS, mergeLimits, type PartialLimitsConfig } from "./limits.ts";
+import { reportProblem } from "../core/problems.ts";
 import { getGlobalSettingsPath, getProjectSettingsPath } from "./paths.ts";
 
 export interface PartialSettings {
@@ -73,7 +74,8 @@ function readJsonSafe(filePath: string): PartialSettings {
   if (!existsSync(filePath)) return {};
   try {
     return JSON.parse(readFileSync(filePath, "utf8")) as PartialSettings;
-  } catch {
+  } catch (err) {
+    reportProblem("settings", `${filePath} is not valid JSON, so none of its settings were applied. Fix the file and restart`, err);
     return {};
   }
 }

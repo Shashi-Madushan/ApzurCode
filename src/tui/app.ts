@@ -1,6 +1,8 @@
 import { BRAND } from "../config/branding.ts";
 import { loadAgentConfig } from "../config/settings.ts";
 import { Agent } from "../core/agent.ts";
+import { errorMessage, onProblem, recentProblems, reportProblem, type Problem } from "../core/problems.ts";
+import { getProblemLogPath } from "../config/paths.ts";
 import { expandCustomCommand, loadCustomCommands } from "../core/custom-commands.ts";
 import { connectMcpServers, type McpClient } from "../mcp/client.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
@@ -167,7 +169,13 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   let agent = makeAgent(initialRef);
   const subagentBlocks: SubagentTracker = new Map();
   let mcpClients: McpClient[] = [];
+  const showProblem = (p: Problem) => {
+    blocks.push({ kind: "system", text: `Warning [${p.scope}]: ${p.message}` });
+    scheduleRender();
+  };
   const customCommands = loadCustomCommands(opts.workspaceRoot);
+  for (const p of recentProblems()) showProblem(p);
+  const stopProblems = onProblem(showProblem);
   SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
   if (config.ignoredProjectSettings.length > 0) {
     blocks.push({
@@ -615,7 +623,20 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   }, 90);
 
   return new Promise<void>((resolveExit) => {
+    const crash = (err: unknown) => {
+      screen.exit();
+      reportProblem("crash", "The app stopped because of an unexpected error", err);
+      console.error(`Unexpected error: ${errorMessage(err)}\nDetails are in ${getProblemLogPath()}`);
+      process.exit(1);
+    };
+    const lateRejection = (err: unknown) => reportProblem("async", "A background task failed", err);
+    process.on("uncaughtException", crash);
+    process.on("unhandledRejection", lateRejection);
+
     const shutdown = () => {
+      stopProblems();
+      process.off("uncaughtException", crash);
+      process.off("unhandledRejection", lateRejection);
       clearInterval(spinnerTimer);
       process.stdin.removeListener("data", onStdin);
       process.stdout.removeListener("resize", onResize);

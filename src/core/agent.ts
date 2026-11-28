@@ -2,6 +2,7 @@ import { recordUsage } from "./usage-ledger.ts";
 import { runHookEvent } from "../tools/hooks.ts";
 import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
 import { LoopDetector } from "./loop-detector.ts";
+import { reportProblem } from "./problems.ts";
 import { recordFileState } from "../tools/path-guard.ts";
 import { resolveVerifyCommands, runVerify } from "./verify.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
@@ -378,7 +379,8 @@ export class Agent {
       const file = join(dir, `${this.name}-${Date.now()}.jsonl`);
       writeFileSync(file, this.deps.store.getAllEntries().map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
       return file;
-    } catch {
+    } catch (err) {
+      reportProblem("subagent", `The transcript of ${this.name} could not be saved`, err);
       return undefined;
     }
   }

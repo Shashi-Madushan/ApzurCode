@@ -1,3 +1,4 @@
+import { reportProblem } from "../core/problems.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DOCS_DIR, STAGES, type AidlcStage } from "./stages.ts";
@@ -98,8 +99,11 @@ export function loadState(root: string): AidlcState | null {
   const file = statePath(root);
   if (!existsSync(file)) return null;
   try {
-    return parseState(readFileSync(file, "utf8"));
-  } catch {
+    const state = parseState(readFileSync(file, "utf8"));
+    if (!state) reportProblem("aidlc", `${file} is not in the expected format, so the saved run cannot be resumed`);
+    return state;
+  } catch (err) {
+    reportProblem("aidlc", `${file} could not be read`, err);
     return null;
   }
 }

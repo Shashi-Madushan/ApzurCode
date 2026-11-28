@@ -68,7 +68,9 @@ Severity: **P0** blocks trusting the product, **P1** the agent will visibly fall
 
 ## Status after the fixes
 
-Fixed on this branch and covered by tests: G3, G4, G5, G6, G7, G8, G9, G10, G12 (measured: 250 ms on 2,100 files; the fallback grep now yields), G13 (`@file` counts as a read), G14, G15 (macOS CI job; the empty `catch` blocks were not touched), and the eval runner for G1.
+Fixed on this branch and covered by tests: G3, G4, G5, G6, G7, G8, G9, G10, G12 (measured: 250 ms on 2,100 files; the fallback grep now yields), G13 (`@file` counts as a read), G14, G15 (macOS CI job; failures that used to be swallowed are now reported, see below), and the eval runner for G1.
+
+Error handling: `src/core/problems.ts` collects problems, shows them as warnings in the TUI and on stderr in headless mode, and writes them to `~/.apzur/problems.log`. These used to fail silently and now report: broken `settings.json`, corrupt credentials and providers files (moved aside as `.corrupt-<time>` so the next save cannot overwrite them), quota and usage files, damaged session lines, unreadable AI-DLC state and overrides, profiles and commands, checkpoint manifests, MCP messages and failing event listeners. A worktree that cannot be inspected is now kept instead of deleted. The TUI also restores the terminal on an uncaught exception. About 50 `catch` blocks remain on purpose: they are best-effort probes (is this a git repo, can this file be stat-ed during a search) with a safe fallback.
 
 Not done:
 - **G1, running the eval.** The runner and six tasks exist (`bun run eval`), and a test proves each task fails before the agent works. No real model has run them yet, because that needs a provider key and spends tokens.

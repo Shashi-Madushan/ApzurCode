@@ -1,3 +1,4 @@
+import { onProblem, recentProblems } from "./problems.ts";
 import { loadAgentConfig } from "../config/settings.ts";
 import { connectMcpServers } from "../mcp/client.ts";
 import { ProviderRegistry } from "../providers/registry.ts";
@@ -42,6 +43,8 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   if (config.ignoredProjectSettings.length > 0) {
     process.stderr.write(`Warning: ignored project-level settings: ${config.ignoredProjectSettings.join(", ")}\n`);
   }
+  for (const p of recentProblems()) process.stderr.write(`Warning [${p.scope}]: ${p.message}\n`);
+  onProblem((p) => process.stderr.write(`Warning [${p.scope}]: ${p.message}\n`));
   SessionStore.pruneOlderThan(params.workspaceRoot, config.sessionRetentionDays);
 
   const events = new EventBus();
