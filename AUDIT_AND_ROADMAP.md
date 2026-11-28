@@ -4,7 +4,7 @@ Audited at commit `6607cce` + staged changes (2026-11-26). Baseline: `bun test` 
 
 ## 1. How the agent works today
 
-`bin/apzur.ts` → TUI (`src/tui/app.ts`, 1466 lines) or headless (`src/core/headless.ts`) → one `AgentLoop`.
+`bin/azli.ts` → TUI (`src/tui/app.ts`, 1466 lines) or headless (`src/core/headless.ts`) → one `AgentLoop`.
 
 `AgentLoop.runTurn` per step: rebuild messages from the session tree → prune at 60% → compact at 75% → stream via `ModelRouter` (retry, 429/503 failover, overflow recovery) → append assistant node → run tool calls (parallel if all read-only, else serial) → drain steering queue → repeat until no tool calls or `maxStepsPerTurn` (25).
 
