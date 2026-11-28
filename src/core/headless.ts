@@ -9,6 +9,7 @@ import { PermissionEngine } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
 import { runAidlc, type AidlcResult, type AskInfo } from "../aidlc/driver.ts";
 import { Agent } from "./agent.ts";
+import { expandCustomCommand, loadCustomCommands } from "./custom-commands.ts";
 import { EventBus } from "./events.ts";
 import type { PermissionMode, ProviderModelRef } from "./types.ts";
 
@@ -113,7 +114,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
       if (!aidlcOutcome.completed) hadError = true;
       result = { finalText: aidlcOutcome.completed ? "AI-DLC complete" : `AI-DLC stopped at ${aidlcOutcome.stoppedAt ?? "start"}`, steps: 0, aborted: false };
     } else {
-      result = await agent.runTurn(params.prompt);
+      result = await agent.runTurn(expandCustomCommand(params.prompt, loadCustomCommands(params.workspaceRoot)) ?? params.prompt);
     }
   } catch (err) {
     hadError = true;

@@ -19,18 +19,28 @@ export interface SlashCommandSpec {
   subcommands?: Array<{ name: string; description: string }>;
 }
 
-const SLASH_COMMANDS: SlashCommandSpec[] = [
+export const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/model", description: "Open fuzzy model selector (primary, compaction, favorites, refresh)" },
-  { name: "/providers", description: "Open Provider, API Key & 429 Fallback Chain Manager" },
   {
-    name: "/provider",
-    description: "Manage OpenAI-compatible providers, API keys & fallback chain",
+    name: "/providers",
+    description: "Providers, API keys and the fallback chain (also /provider)",
     subcommands: [
-      { name: "manage", description: "Open interactive Provider & Fallback Manager modal" },
+      { name: "manage", description: "Open the provider panel (same as /providers alone)" },
       { name: "add", description: "Add a preset or custom OpenAI-compatible provider" },
-      { name: "list", description: "Print configured providers & API key status" },
-      { name: "test", description: "Discover /v1/models and test connectivity" },
-      { name: "remove", description: "Remove a provider by ID" },
+      { name: "list", description: "Print configured providers and API key status" },
+      { name: "test", description: "Discover models and test the connection: test [id]" },
+      { name: "remove", description: "Remove a provider: remove <id>" },
+    ],
+  },
+  {
+    name: "/router",
+    description: "Show routing status, manage model pools, probe tool support",
+    subcommands: [
+      { name: "status", description: "Show every route, its quota and cooldown" },
+      { name: "pools", description: "List the auto pools" },
+      { name: "pool", description: "Set a pool: pool <name> <provider/model>... or pool <name> clear" },
+      { name: "probe", description: "Check which models can call tools" },
+      { name: "reset", description: "Clear all route cooldowns" },
     ],
   },
   {
@@ -47,17 +57,18 @@ const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/context", description: "Show live token budget & context window breakdown" },
   { name: "/tree", description: "Browse & switch branches in the JSONL session tree" },
   { name: "/fork", description: "Fork the current session branch into a new session" },
-  { name: "/sessions", description: "Manage session history: browse, resume, or multi-select & delete" },
-  { name: "/resume", description: "Open session manager to resume or delete saved sessions" },
+  { name: "/resume", description: "Resume or delete saved sessions (also /sessions)" },
   { name: "/agents", description: "List subagent profiles and custom commands" },
   { name: "/aidlc", description: "Run the AI-DLC workflow: /aidlc <request> or /aidlc resume" },
-  { name: "/rewind", description: "Restore pre-edit file snapshots from the last turn" },
+  { name: "/rewind", description: "Undo the file changes of the last turn" },
   { name: "/memory", description: "Inspect loaded AGENTS.md and MEMORY.md" },
   { name: "/init", description: "Create a starter AGENTS.md in the current directory" },
   { name: "/clear", description: "Start a fresh conversation session" },
   { name: "/help", description: "Show keyboard shortcuts and command reference" },
   { name: "/exit", description: "Exit Apzur Code" },
 ];
+
+export const BUILTIN_SLASH_NAMES = new Set([...SLASH_COMMANDS.map((c) => c.name), "/sessions", "/provider", "/quit"]);
 
 export interface IndexedPath {
   relPath: string;
@@ -196,7 +207,7 @@ export function getSuggestionsForInput(
     const parts = beforeCursor.split(/\s+/);
     if (parts.length === 1) {
       const cmdQuery = parts[0]!;
-      const extra = customCommands.filter((c) => !SLASH_COMMANDS.some((s) => s.name === c.name));
+      const extra = customCommands.filter((c) => !BUILTIN_SLASH_NAMES.has(c.name));
       return [...SLASH_COMMANDS, ...extra].map((cmd) => ({ cmd, score: fuzzyScore(cmdQuery, cmd.name) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)

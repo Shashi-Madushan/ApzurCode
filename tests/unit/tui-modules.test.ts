@@ -19,6 +19,7 @@ import {
 import { stripAnsi, visibleWidth } from "../../src/tui/screen.ts";
 import { runSlashCommand, type SlashHost } from "../../src/tui/slash-commands.ts";
 import { buildSuggestionPopup } from "../../src/tui/suggestion-popup.ts";
+import { SLASH_COMMANDS } from "../../src/tui/suggestions.ts";
 
 function feed(events: AgentEvent[]) {
   const blocks: ChatBlock[] = [];
@@ -324,8 +325,10 @@ describe("slash commands", () => {
     await runSlashCommand("/mode", host);
     expect(permissions.getMode()).toBe("manual");
     await runSlashCommand("/mode bogus", host);
-    expect(permissions.getMode()).toBe("accept-edits");
+    expect(permissions.getMode()).toBe("manual");
     expect(said[0]!.text).toBe("Permission mode set to: plan");
+    expect(said[2]).toMatchObject({ kind: "error" });
+    expect(said[2]!.text).toContain('Unknown mode "bogus"');
   });
 
   test("/context, /compact, /agents and /help report", async () => {
@@ -350,11 +353,71 @@ describe("slash commands", () => {
     await runSlashCommand("/provider nonsense", host);
     await runSlashCommand("/nope", host);
     expect(said[0]!.text).toBe("No assistant turn found to rewind.");
-    expect(said[1]!.text).toBe("Rewound node-1: restored 1 file(s), deleted 0 new file(s).");
+    expect(said[1]!.text).toBe("Rewound node-1: restored 1 file(s), deleted 0 new file(s). The conversation is unchanged.");
     expect(said[2]!.text).toContain("needs K");
     expect(said[3]!.text).toContain("Usage: /provider");
     expect(said[4]).toMatchObject({ kind: "error" });
     expect(said[4]!.text).toContain('Unknown command "/nope"');
+  });
+
+  test("/providers and /provider are one command with the same subcommands", async () => {
+    const { host, said, calls } = makeHost();
+    await runSlashCommand("/providers", host);
+    await runSlashCommand("/provider", host);
+    await runSlashCommand("/providers manage", host);
+    await runSlashCommand("/providers list", host);
+    expect(calls).toEqual(["providers", "providers", "providers"]);
+    expect(said[0]!.text).toContain("needs K");
+    expect(SLASH_COMMANDS.filter((c) => c.name.startsWith("/provider")).map((c) => c.name)).toEqual(["/providers"]);
+  });
+
+  test("/rewind with no id undoes every step of the last turn, not just the final reply", async () => {
+    const { host, said } = makeHost();
+    const entries = [
+      { id: "u1", type: "user_message", payload: { content: '<env cwd="/w" />\nfirst' } },
+      { id: "a1", type: "assistant_message" },
+      { id: "u2", type: "user_message", payload: { content: '<env cwd="/w" />\nsecond' } },
+      { id: "a2", type: "assistant_message" },
+      { id: "t2", type: "tool_result" },
+      { id: "v2", type: "user_message", payload: { content: "[verify] failed" } },
+      { id: "a3", type: "assistant_message" },
+      { id: "a4", type: "assistant_message" },
+    ];
+    const rewound: string[] = [];
+    const manifests: Record<string, { restored: string[]; deleted: string[] }> = {
+      a2: { restored: ["/w/x.ts"], deleted: [] },
+      a3: { restored: ["/w/x.ts"], deleted: ["/w/new.ts"] },
+    };
+    Object.assign(host, {
+      getStore: () => ({ getAncestors: () => entries }),
+      getCheckpoints: () => ({
+        rewindNode: (id: string) => {
+          rewound.push(id);
+          return manifests[id] ?? { restored: [], deleted: [] };
+        },
+      }),
+    });
+    await runSlashCommand("/rewind", host);
+    expect(rewound).toEqual(["a4", "a3", "a2"]);
+    expect(said[0]!.text).toBe("Rewound the last turn: restored 1 file(s), deleted 1 new file(s). The conversation is unchanged.");
+  });
+
+  test("/rewind says so when the last turn changed no files", async () => {
+    const { host, said } = makeHost();
+    Object.assign(host, {
+      getStore: () => ({ getAncestors: () => [{ id: "a1", type: "assistant_message" }] }),
+      getCheckpoints: () => ({ rewindNode: () => ({ restored: [], deleted: [] }) }),
+    });
+    await runSlashCommand("/rewind", host);
+    expect(said[0]!.text).toBe("Nothing to rewind: the last turn changed no files.");
+  });
+
+  test("/help lists every built-in command and the prompt commands", async () => {
+    const { host, said } = makeHost();
+    await runSlashCommand("/help", host);
+    for (const c of SLASH_COMMANDS) expect(said[0]!.text).toContain(c.name);
+    expect(said[0]!.text).toContain("/fix");
+    expect(said[0]!.text).toContain("Ctrl+C twice");
   });
 });
 

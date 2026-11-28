@@ -81,6 +81,23 @@ Not done:
 
 Behaviour changes to know about: the bash sandbox is now on by default where the OS tool exists; the step limit is 40 and a turn is capped at 1,000,000 tokens; the project cannot set `verify` or `sandbox`.
 
+## Second pass: loop and commands
+
+Checked the turn loop (steps, steering, stop hook, verify, subagents) and every way to run a command (TUI built-ins, prompt commands from `.apzur/commands`, headless `-p`, CLI flags). Fixed:
+
+- `/rewind` with no id rewound only the final reply of the last turn, which never has edits, so it restored nothing. It now undoes every step of the last turn and says when there was nothing to undo.
+- A command file named like a built-in (`help.md`, `clear.md`) silently replaced the built-in, while the popup still showed the built-in. Built-ins now win and the TUI names the ignored files. Files whose names no command can match (`fix.tests.md`) are reported and skipped.
+- A slash command typed while a turn or `/aidlc` ran was sent to the model as steering text. Commands that change the session now wait with a message; `/help`, `/context`, `/memory`, `/agents`, `/mode`, `/router` and `/exit` still run.
+- Calling the read-only reviewer, or a subagent in its own worktree, made the main tree count as edited and ran the checks for nothing.
+- `azli -p "/commit"` sent the literal text; prompt commands now expand in headless mode too.
+- Unknown CLI options, a stray argument, a missing option value, a bad `--output-format` or `--max-steps` were ignored; they now stop with a message.
+- `/mode bogus` cycled the mode; it now lists the valid modes.
+- `/help` was a hand-kept list missing `/providers`, `/router`, `/help` and the prompt commands. It is now built from the same list as the `/` popup. `/router` is in the popup, and the duplicate `/sessions` row is folded into `/resume` (both still work).
+
+- `/provider` and `/providers` were two commands (one ignored its arguments) that opened the same panel. They are now one command, `/providers`, with `add`, `list`, `test` and `remove`; `/provider` still works.
+
+Left as is: `/rewind` restores files but not the conversation.
+
 ## Plan
 
 Four phases, each shippable on its own. Sizes: S under half a day, M about a day.

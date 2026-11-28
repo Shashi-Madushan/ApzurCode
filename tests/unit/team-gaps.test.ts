@@ -92,6 +92,16 @@ describe("team roles and commands", () => {
     expect(loadCustomCommands(d).get("commit")).toBe("my own commit rules");
   });
 
+  test("command files with names no slash command can match are skipped", () => {
+    const d = tmp();
+    mkdirSync(join(d, ".apzur", "commands"), { recursive: true });
+    writeFileSync(join(d, ".apzur", "commands", "fix.tests.md"), "x");
+    writeFileSync(join(d, ".apzur", "commands", "fix-tests.md"), "y");
+    const cmds = loadCustomCommands(d);
+    expect(cmds.has("fix.tests")).toBe(false);
+    expect(cmds.get("fix-tests")).toBe("y");
+  });
+
   test("sandbox allows package-manager caches that exist", () => {
     const home = tmp();
     mkdirSync(join(home, ".npm"));

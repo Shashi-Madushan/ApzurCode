@@ -166,6 +166,9 @@ describe("custom commands in the slash popup", () => {
       expect(found.filter((l) => l === "/mode")).toHaveLength(0);
       const all = getSuggestionsForInput("/", 1, tmp, index, 100, custom).map((s) => s.label);
       expect(all.filter((l) => l === "/mode")).toHaveLength(1);
+      const aliased = getSuggestionsForInput("/", 1, tmp, index, 100, [{ name: "/sessions", description: "x" }]).map((s) => s.label);
+      expect(aliased).not.toContain("/sessions");
+      expect(aliased).toContain("/router");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

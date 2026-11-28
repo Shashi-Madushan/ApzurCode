@@ -48,11 +48,14 @@ import {
 } from "./provider-modal.ts";
 import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth } from "./screen.ts";
 import {
+  BUILTIN_SLASH_NAMES,
   expandFileMentions,
   getSuggestionsForInput,
   WorkspacePathIndex,
   type SuggestionItem,
 } from "./suggestions.ts";
+
+const SAFE_WHILE_BUSY = new Set(["/help", "/context", "/memory", "/agents", "/mode", "/router", "/exit", "/quit"]);
 
 export interface TuiOptions {
   workspaceRoot: string;
@@ -176,7 +179,11 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   };
   const exitGuard = createExitGuard();
   const customCommands = loadCustomCommands(opts.workspaceRoot);
-  const customCommandSpecs = Array.from(customCommands, ([name, template]) => ({ name: `/${name}`, description: template.split("\n")[0]!.slice(0, 80) }));
+  const customCommandSpecs = Array.from(customCommands, ([name, template]) => ({ name: `/${name}`, description: template.split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 80) }));
+  const shadowed = customCommandSpecs.filter((c) => BUILTIN_SLASH_NAMES.has(c.name)).map((c) => c.name);
+  if (shadowed.length > 0) {
+    blocks.push({ kind: "system", text: `Command files ${shadowed.join(", ")} have the same name as built-in commands and are ignored. Rename them to use them.` });
+  }
   for (const p of recentProblems()) showProblem(p);
   const stopProblems = onProblem(showProblem);
   SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
@@ -840,7 +847,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      if (isStreaming) {
+      const slashName = raw.startsWith("/") ? raw.split(/\s+/)[0]! : "";
+      const isBuiltin = BUILTIN_SLASH_NAMES.has(slashName);
+      if ((isStreaming || aidlcRunning) && slashName && !(isBuiltin && SAFE_WHILE_BUSY.has(slashName))) {
+        blocks.push({ kind: "system", text: `${slashName} has to wait until the current ${aidlcRunning ? "AI-DLC run" : "turn"} ends. Press Esc to cancel it.` });
+        scheduleRender();
+        return;
+      }
+
+      if (isStreaming && !slashName) {
         agent.queueSteering(raw);
         blocks.push({ kind: "user", text: `[steering] ${raw}` });
         scheduleRender();
@@ -853,8 +868,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      const customPrompt = raw.startsWith("/") ? expandCustomCommand(raw, customCommands) : null;
-      if (customPrompt === null && raw.startsWith("/")) {
+      const customPrompt = slashName && !isBuiltin ? expandCustomCommand(raw, customCommands) : null;
+      if (customPrompt === null && slashName) {
         const shouldExit = await handleSlashCommand(raw);
         if (shouldExit) {
           shutdown();

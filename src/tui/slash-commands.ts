@@ -11,6 +11,7 @@ import type { CheckpointManager } from "../tools/checkpoints.ts";
 import type { PermissionEngine } from "../tools/permissions.ts";
 import type { ChatBlock } from "./chat-model.ts";
 import type { ProviderManagerState } from "./provider-modal.ts";
+import { BUILTIN_SLASH_NAMES, SLASH_COMMANDS } from "./suggestions.ts";
 
 export interface SlashHost {
   workspaceRoot: string;
@@ -35,11 +36,27 @@ export interface SlashHost {
 
 const MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
 
-export const HELP_TEXT = [
-  "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll; moves the list in / and @ popups) · Click (choose in panels, fill suggestions) · Alt+Enter (newline)",
-  "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
-  "Commands: /model  /provider  /router  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /aidlc  /clear  /exit",
-].join("\n");
+export function buildHelpText(customCommands: Map<string, string>): string {
+  const width = Math.max(...SLASH_COMMANDS.map((c) => c.name.length)) + 2;
+  const custom = Array.from(customCommands.keys()).filter((n) => !BUILTIN_SLASH_NAMES.has(`/${n}`));
+  return [
+    "Commands:",
+    ...SLASH_COMMANDS.map((c) => `  ${c.name.padEnd(width)}${c.description}`),
+    `Prompt commands (run as a turn): ${custom.map((n) => `/${n}`).join("  ") || "(none)"}. Add your own as .md files in .apzur/commands/.`,
+    "Mentions: type @ to attach files and folders to your prompt.",
+    "Keys: Enter send · Alt+Enter newline · Esc cancel the turn · Shift+Tab cycle mode · Ctrl+P model · Ctrl+O details · PgUp/PgDn or wheel scroll · Ctrl+C twice exit",
+    "While a turn runs, type to steer it; slash commands that change the session wait until it ends.",
+  ].join("\n");
+}
+
+function lastTurnNodeIds(store: SessionStore): string[] {
+  const ids: string[] = [];
+  for (const e of store.getAncestors().reverse()) {
+    if (e.type === "assistant_message") ids.push(e.id);
+    else if (e.type === "user_message" && String((e.payload as { content?: unknown })?.content ?? "").startsWith("<env ")) break;
+  }
+  return ids;
+}
 
 async function runRouterCommand(rest: string[], host: SlashHost): Promise<void> {
   const { router, registry } = host;
@@ -139,7 +156,7 @@ async function runProviderCommand(rest: string[], host: SlashHost): Promise<void
     host.say({ kind: "system", text: ok ? `Removed provider "${rest[1]}".` : `Provider "${rest[1]}" not found.` });
     return;
   }
-  host.say({ kind: "system", text: "Usage: /provider [list | add | test [id] | remove <id>]" });
+  host.say({ kind: "system", text: "Usage: /providers [manage | add | list | test [id] | remove <id>]" });
 }
 
 export async function runSlashCommand(raw: string, host: SlashHost): Promise<boolean> {
@@ -161,8 +178,6 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       host.openSessionsManager();
       return false;
     case "/providers":
-      host.openProvidersManager();
-      return false;
     case "/provider":
       await runProviderCommand(rest, host);
       return false;
@@ -171,7 +186,11 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       return false;
     case "/mode": {
       const target = rest[0] as PermissionMode | undefined;
-      if (target && MODES.includes(target)) host.permissions.setMode(target);
+      if (target && !MODES.includes(target)) {
+        say(`Unknown mode "${target}". Use one of: ${MODES.join(", ")}.`, "error");
+        return false;
+      }
+      if (target) host.permissions.setMode(target);
       else host.permissions.cycleMode();
       say(`Permission mode set to: ${host.permissions.getMode()}`);
       return false;
@@ -193,14 +212,25 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       host.clearSession();
       return false;
     case "/rewind": {
-      const store = host.getStore();
-      const target = rest[0] ?? store.getAncestors().reverse().find((e) => e.type === "assistant_message")?.id;
-      if (!target) {
+      const targets = rest[0] ? [rest[0]] : lastTurnNodeIds(host.getStore());
+      if (targets.length === 0) {
         say("No assistant turn found to rewind.");
         return false;
       }
-      const res = host.getCheckpoints().rewindNode(target);
-      say(`Rewound ${target}: restored ${res.restored.length} file(s), deleted ${res.deleted.length} new file(s).`);
+      const restored = new Set<string>();
+      const deleted = new Set<string>();
+      for (const id of targets) {
+        const res = host.getCheckpoints().rewindNode(id);
+        res.restored.forEach((f) => restored.add(f));
+        res.deleted.forEach((f) => deleted.add(f));
+      }
+      for (const f of deleted) restored.delete(f);
+      const what = rest[0] ? rest[0] : "the last turn";
+      say(
+        restored.size + deleted.size === 0
+          ? `Nothing to rewind: ${what} changed no files.`
+          : `Rewound ${what}: restored ${restored.size} file(s), deleted ${deleted.size} new file(s). The conversation is unchanged.`
+      );
       return false;
     }
     case "/memory": {
@@ -235,7 +265,7 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       host.startAidlc(rest.join(" ").replace(/^resume$/i, "").trim());
       return false;
     case "/help":
-      say(HELP_TEXT);
+      say(buildHelpText(host.customCommands));
       return false;
     default:
       say(`Unknown command "${cmd}". Type /help to see available commands.`, "error");

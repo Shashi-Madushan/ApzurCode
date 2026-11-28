@@ -683,7 +683,8 @@ export class Agent {
                       if (req.isolation === "worktree") {
                         wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
                       }
-                      if (this.deps.profiles!.get(req.subagentType ?? "explore")?.tools !== "readonly") this.editedThisTurn = true;
+                      const childType = req.subagentType ?? "explore";
+                      if (!wt && childType !== "reviewer" && this.deps.profiles!.get(childType)?.tools !== "readonly") this.editedThisTurn = true;
                       const res = await this.spawn(req.subagentType ?? "explore", {
                         description: req.description,
                         attributionNodeId: attributionId,

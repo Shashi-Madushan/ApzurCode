@@ -140,7 +140,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       headers["Authorization"] = `Bearer ${apiKey}`;
     } else if (this.config.apiKeyRequired) {
       throw new ProviderHttpError(
-        `Missing API key for provider "${this.config.id}". Set ${this.config.apiKeyEnv ?? "an API key"} or run /provider add.`,
+        `Missing API key for provider "${this.config.id}". Set ${this.config.apiKeyEnv ?? "an API key"} or run /providers add.`,
         401,
         "missing_api_key"
       );
