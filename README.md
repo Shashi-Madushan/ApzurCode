@@ -186,6 +186,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `/context` | Print live token count, effective window, and total session tokens |
 | `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
 | `/aidlc <request>` | Run the built-in AI-DLC workflow (Inception stages with approval gates, state in `aidlc-docs/`); `/aidlc resume` continues a saved run. Progress: [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md) |
+| `/commit`, `/pr` | Built-in prompts for small focused commits and for a pull request description; override them with a file of the same name in `.apzur/commands/` |
 | `/memory` | Show loaded `AGENTS.md`, `USER.md`, and `MEMORY.md` paths and contents |
 | `/init` | Generate a starter `AGENTS.md` in the workspace root |
 | `/clear` | Start a fresh session |
@@ -232,8 +233,10 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 
 ### Subagents, Sandbox, Hooks & Usage
 - **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels.
-- **Loop guard:** repeated identical calls, or repeated failures on one file with changing arguments, add a corrective note to the next request. `limits.agent.maxTokensPerTurn` (off by default) caps a turn's spend.
-- **Bash sandbox:** set `"sandbox": true` in `~/.apzur/settings.json` to confine bash writes to the workspace, `allowedDirs` and temp dirs (seatbelt on macOS, bubblewrap on Linux). Global setting only; skipped if the tool is missing.
+- **Loop guard:** repeated identical calls, or repeated failures on one file with changing arguments, add a corrective note to the next request. `limits.agent.maxTokensPerTurn` (default 1,000,000) caps a turn's spend; the step limit is 40.
+- **Bash sandbox:** on by default where available. It confines bash writes to the workspace, `allowedDirs`, temp dirs and package-manager caches (`~/.bun`, `~/.npm`, `~/.cache`, `~/.cargo`, `~/Library/Caches`), using seatbelt on macOS and bubblewrap on Linux. It does not limit network access. Set `"sandbox": false` in `~/.apzur/settings.json` to turn it off; the project cannot change it. Skipped if the tool is missing.
+- **Automatic checks:** after a turn that edited files, the agent runs the project's checks and sends failures back to the model, at most twice. By default they are found from `package.json` (`check`, or `typecheck`, `lint` and `test`), `Cargo.toml` or `go.mod`. Set `"verify": ["bun run typecheck", "bun test"]` or `"verify": false` in `~/.apzur/settings.json`; the project cannot set it, because it runs commands. The checks run outside the bash sandbox.
+- **Reviewer:** the `reviewer` agent reads `git diff` and reports problems. It can only run read-only commands. The main prompt asks the agent to call it when a change touches three or more files.
 - **Hooks (global settings only):** `preToolUse`, `postToolUse`, `userPromptSubmit` and `stop`. Exit code 2 blocks; stdout on exit 0 is shown to the model.
 - **Instructions:** `AGENTS.md` files are loaded from the git root down to the working directory, and a line `@file.md` imports a file from the same tree.
 - **Usage:** every model call is appended to `~/.apzur/usage.jsonl` (session, agent, model, tokens).
@@ -372,6 +375,9 @@ bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 
 ### Integration tests
 `bun run test:integration` runs the real `Agent` against a scripted local HTTP server that speaks the OpenAI streaming protocol (`tests/integration/harness.ts`), with real tools in a temp workspace. It covers multi-step edit flows, plan-mode refusal, truncated tool calls, 429 failover, the loop guard, subagent delegation, compaction probes (planted facts must reach the summarizer and survive), overflow recovery, orphaned tool-call repair and an edit-format matrix, and the AI-DLC workflow end to end (interactive driver and headless `--aidlc`). No API keys or network are needed.
+
+### Evals against a real model
+`bun run eval -- --provider <id> -m <model>` runs six small tasks (fix a failing test, add a function with a test, rename across files, find a config bug, a multi-file feature, a one-line change that must not touch anything else) headless in temp git repos and prints pass or fail with steps and tokens. `--task <id>` runs one. It needs a configured provider and spends real tokens.
 
 ## Brand assets
 

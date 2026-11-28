@@ -51,6 +51,6 @@ export async function finishWorktree(wt: Worktree, keepAlways = false): Promise<
     kept: true,
     path: wt.path,
     branch: wt.branch,
-    summary: `${files} changed file(s) kept in ${wt.path} (branch ${wt.branch}). Review with: git -C ${wt.path} diff${stat ? `\n${stat}` : ""}`,
+    summary: `${files} changed file(s) kept in ${wt.path} (branch ${wt.branch}). Review with: git -C ${wt.path} diff${stat ? `\n${stat}` : ""}\nTo take the changes: git -C ${wt.path} add -A && git -C ${wt.path} commit -m "<message>", then git merge ${wt.branch} from the main workspace. To discard: git worktree remove --force ${wt.path} && git branch -D ${wt.branch}`,
   };
 }

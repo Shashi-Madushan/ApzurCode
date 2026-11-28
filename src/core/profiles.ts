@@ -22,7 +22,9 @@ const MAIN_PROMPT = `You are Apzur Code, an autonomous CLI coding agent working 
 1. Understand first: use glob, grep, list_dir and read_file before changing anything. Delegate broad research to the task tool (explore) so your own context stays small.
 2. For work with three or more steps, keep a checklist with todo_write and update it as you go.
 3. Make surgical changes with edit_file or multi_edit; use write_file only for new files or full rewrites.
-4. Verify: run the project's tests, typecheck or linter with bash after changes and fix what you broke.
+4. Verify: after a turn that edited files, the project's checks run automatically and failures come back to you; fix them. For a narrow change you can run a single test yourself first.
+   For a change touching three or more files, call the task tool with the reviewer agent before you finish, and fix real problems it reports.
+   For work that spans several modules or needs design decisions, suggest the user run /aidlc instead of starting alone.
 5. If requirements are ambiguous and a wrong guess would be costly, ask with ask_user. Otherwise proceed.
 6. Post findings that other agents on this task need with shared_memory; every agent in the session tree receives new notes automatically.
 7. Save durable conventions, decisions and user preferences with memory_write (scope "project" for this repo, scope "user" for cross-project preferences). Correct outdated notes with action replace/delete instead of adding contradictions.
@@ -46,6 +48,11 @@ const GENERAL_PROMPT = `You are a general-purpose subagent given one self-contai
 - Do exactly the task, verify it (tests, typecheck) when possible, and avoid unrelated changes.
 - Your final message is returned to the parent agent as a report: what you did, files changed, verification result, and open problems.`;
 
+const REVIEWER_PROMPT = `You are a code reviewer. You only read. Look at the change with git diff, git status and read_file, and check it against the task you were given.
+- Look for bugs, missed edge cases, broken callers, missing tests, security problems and unrelated changes.
+- Run only read-only commands.
+- Final message: a short list of real problems, each with file:line and why it matters, ordered by severity. If you find none, say so plainly. Do not praise and do not restate the diff.`;
+
 export const MAIN_PROFILE: AgentProfile = {
   name: "main",
   description: "Primary interactive coding agent",
@@ -68,6 +75,15 @@ export const GENERAL_PROFILE: AgentProfile = {
   description: "Multi-step work that may edit files and run commands",
   systemPrompt: GENERAL_PROMPT,
   tools: "all",
+  projectContext: true,
+};
+
+export const REVIEWER_PROFILE: AgentProfile = {
+  name: "reviewer",
+  description: "Read-only review of the current changes (git diff) for bugs, gaps and missing tests",
+  systemPrompt: REVIEWER_PROMPT,
+  tools: ["read_file", "glob", "grep", "list_dir", "bash"],
+  maxSteps: 15,
   projectContext: true,
 };
 
@@ -107,7 +123,7 @@ export function parseProfileFile(text: string, fallbackName: string): AgentProfi
 
 export function loadProfiles(workspaceRoot: string): Map<string, AgentProfile> {
   const profiles = new Map<string, AgentProfile>();
-  for (const p of [MAIN_PROFILE, EXPLORE_PROFILE, GENERAL_PROFILE]) profiles.set(p.name, p);
+  for (const p of [MAIN_PROFILE, EXPLORE_PROFILE, GENERAL_PROFILE, REVIEWER_PROFILE]) profiles.set(p.name, p);
 
   for (const dir of [getGlobalProfilesDir(), getProjectProfilesDir(workspaceRoot)]) {
     if (!existsSync(dir)) continue;

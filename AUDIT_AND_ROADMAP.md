@@ -1,5 +1,7 @@
 # Apzur Code Agent — Audit & Roadmap to a Fully Functional Coding Agent
 
+> Superseded by [docs/AGENT_AUDIT.md](docs/AGENT_AUDIT.md) for the current state; kept as history.
+
 Audited at commit `6607cce` + staged changes (2026-11-26). Baseline: `bun test` 15/15 pass; `tsc --noEmit` fails (136 errors).
 
 ## 1. How the agent works today

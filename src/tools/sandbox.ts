@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 export interface SpawnSpec {
   command: string;
@@ -33,6 +35,10 @@ export function sandboxAvailable(platform: string = process.platform): boolean {
   if (!tool || !has(tool)) return (probed = false);
   const spec = wrapInSandbox({ command: "/bin/sh", args: ["-c", "exit 0"] }, [process.cwd()], platform);
   return (probed = spec ? spawnSync(spec.command, spec.args, { stdio: "ignore" }).status === 0 : false);
+}
+
+export function toolCacheRoots(home = homedir()): string[] {
+  return [".bun", ".npm", ".cache", ".cargo", ".gradle", join("Library", "Caches")].map((d) => join(home, d)).filter((p) => existsSync(p));
 }
 
 export function wrapInSandbox(

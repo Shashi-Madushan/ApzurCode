@@ -841,7 +841,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       }
 
       // Expand PWD-aware @file / @folder mentions
-      const { expandedPrompt, attachedPaths } = expandFileMentions(customPrompt ?? raw, agent.getCwd());
+      const { expandedPrompt, attachedPaths, readFiles } = expandFileMentions(customPrompt ?? raw, agent.getCwd());
+      for (const f of readFiles) agent.noteRead(f.path, f.content);
       blocks.push({ kind: "user", text: raw });
       if (attachedPaths.length > 0) {
         blocks.push({

@@ -84,6 +84,8 @@ export interface AgentConfig {
   allowedDirs: string[];
   /** Confine bash writes to the workspace (seatbelt on macOS, bubblewrap on Linux). Global setting only. */
   sandbox: boolean;
+  /** Commands run after a turn that edited files; "auto" detects them from the project. Global setting only. */
+  verify: string[] | "auto" | false;
   ignoredProjectSettings: string[];
   sessionRetentionDays: number;
   hooks: HooksConfig;

@@ -136,8 +136,8 @@ export type PartialLimitsConfig = {
 
 export const DEFAULT_LIMITS: LimitsConfig = {
   agent: {
-    maxStepsPerTurn: 25,
-    maxTokensPerTurn: 0,
+    maxStepsPerTurn: 40,
+    maxTokensPerTurn: 1_000_000,
     maxOutputTokensPerTurn: 8192,
     identicalErrorGuardThreshold: 3,
     maxSubAgentDepth: 1,

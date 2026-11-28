@@ -1,5 +1,7 @@
 # Provider Routing Plan: free-tier auto-routing without losing prompt cache
 
+> Status: implemented. Kept as the design record for provider routing. The current audit is [docs/AGENT_AUDIT.md](docs/AGENT_AUDIT.md).
+
 Goal: daily caps and rate limits on free tiers should not interrupt a coding session, and the router should keep the prompt cache warm instead of hopping between models.
 
 Basis: audit of `src/providers/*` plus the freellmapi README and architecture docs (routing, quota/cooldown, failover). I did not read freellmapi's source code (GitHub API rate limit was hit), so every freellmapi behaviour below comes from its docs. Provider limits and model names must be re-verified when each catalog entry is written, because free tiers change often.

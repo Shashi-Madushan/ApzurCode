@@ -88,8 +88,9 @@ export const grepTool: ToolDefinition = {
 
     const isIgnored = createIgnoreMatcher(ctx.cwd);
 
-    const walk = (dir: string) => {
-      if (matches.length >= limit) return;
+    let scanned = 0;
+    const walk = async (dir: string): Promise<void> => {
+      if (matches.length >= limit || ctx.signal?.aborted) return;
       let entries;
       try {
         entries = readdirSync(dir, { withFileTypes: true });
@@ -100,8 +101,11 @@ export const grepTool: ToolDefinition = {
         const full = join(dir, entry.name);
         const rel = relative(ctx.cwd, full).replace(/\\/g, "/");
         if (isIgnored(rel, entry.isDirectory())) continue;
-        if (entry.isDirectory()) walk(full);
-        else if (entry.isFile()) scanFile(full);
+        if (entry.isDirectory()) await walk(full);
+        else if (entry.isFile()) {
+          scanFile(full);
+          if (++scanned % 100 === 0) await new Promise((r) => setImmediate(r));
+        }
         if (matches.length >= limit) return;
       }
     };
@@ -109,7 +113,7 @@ export const grepTool: ToolDefinition = {
     try {
       const st = statSync(target);
       if (st.isFile()) scanFile(target);
-      else walk(target);
+      else await walk(target);
     } catch (err) {
       return { ok: false, output: `Error accessing ${target}: ${(err as Error).message}` };
     }

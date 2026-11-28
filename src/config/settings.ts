@@ -15,6 +15,7 @@ export interface PartialSettings {
   bash?: Partial<AgentConfig["bash"]>;
   allowedDirs?: string[];
   sandbox?: boolean;
+  verify?: string[] | "auto" | false;
   sessionRetentionDays?: number;
   hooks?: Partial<HooksConfig>;
   mcpServers?: Record<string, McpServerConfig>;
@@ -41,6 +42,14 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
         "bash(git log*)",
         "bash(bun test*)",
         "bash(npm test*)",
+        "bash(bun run test*)",
+        "bash(bun run typecheck*)",
+        "bash(bun run check*)",
+        "bash(npm run test*)",
+        "bash(npm run typecheck*)",
+        "bash(npm run lint*)",
+        "bash(cargo test*)",
+        "bash(go test*)",
         "bash(ls*)",
         "bash(pwd)",
       ],
@@ -51,7 +60,8 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
       maxOutputBytes: limits.tools.bashMaxOutputBytes,
     },
     allowedDirs: [],
-    sandbox: false,
+    sandbox: true,
+    verify: "auto",
     ignoredProjectSettings: [],
     sessionRetentionDays: 0,
     hooks: { preToolUse: [], postToolUse: [], userPromptSubmit: [], stop: [] },
@@ -106,6 +116,7 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
       },
       sessionRetentionDays: src.sessionRetentionDays ?? target.sessionRetentionDays,
       sandbox: src.sandbox ?? target.sandbox,
+      verify: src.verify ?? target.verify,
       allowedDirs: Array.from(new Set([...target.allowedDirs, ...(src.allowedDirs ?? [])])),
       hooks: {
         preToolUse: [...target.hooks.preToolUse, ...(src.hooks?.preToolUse ?? [])],
@@ -118,13 +129,14 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
   };
 
   const ignored: string[] = [];
-  const { permissionMode, permissions, hooks, mcpServers, allowedDirs, sandbox, ...safeProject } = projectCfg;
+  const { permissionMode, permissions, hooks, mcpServers, allowedDirs, sandbox, verify, ...safeProject } = projectCfg;
   if (permissionMode !== undefined) ignored.push("permissionMode");
   if (permissions?.allow?.length) ignored.push("permissions.allow");
   if (hooks) ignored.push("hooks");
   if (mcpServers) ignored.push("mcpServers");
   if (allowedDirs) ignored.push("allowedDirs");
   if (sandbox !== undefined) ignored.push("sandbox");
+  if (verify !== undefined) ignored.push("verify");
   const trustedProject: PartialSettings = { ...safeProject, permissions: { deny: permissions?.deny } };
 
   const merged = merge(merge(base, globalCfg), trustedProject);
