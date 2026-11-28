@@ -1,3 +1,4 @@
+import { reportProblem } from "./problems.ts";
 import type { TokenUsage, ToolCall } from "./types.ts";
 
 export type AgentEvent =
@@ -38,8 +39,8 @@ export class EventBus {
     for (const listener of this.listeners) {
       try {
         listener(event);
-      } catch {
-        continue;
+      } catch (err) {
+        reportProblem("events", `An event listener failed on "${event.type}"`, err);
       }
     }
   }

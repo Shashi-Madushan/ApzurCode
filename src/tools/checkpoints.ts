@@ -1,3 +1,4 @@
+import { reportProblem } from "../core/problems.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,8 +35,8 @@ export class CheckpointManager {
       try {
         const manifest = JSON.parse(readFileSync(join(this.manifestsDir, file), "utf8")) as CheckpointManifest;
         for (const rec of manifest.files) this.modifiedFilesLedger.add(rec.filePath);
-      } catch {
-        continue;
+      } catch (err) {
+        reportProblem("checkpoints", `Checkpoint manifest ${file} is unreadable; /rewind may not restore its files`, err);
       }
     }
   }

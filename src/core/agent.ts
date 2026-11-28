@@ -2,6 +2,9 @@ import { recordUsage } from "./usage-ledger.ts";
 import { runHookEvent } from "../tools/hooks.ts";
 import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
 import { LoopDetector } from "./loop-detector.ts";
+import { reportProblem } from "./problems.ts";
+import { recordFileState } from "../tools/path-guard.ts";
+import { resolveVerifyCommands, runVerify } from "./verify.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
 import { updateMemory } from "../memory/memory-store.ts";
@@ -108,6 +111,7 @@ export class Agent {
   private todoState = { current: "" };
   private writeScope: string[] | null = null;
   private bashReadOnly = false;
+  private editedThisTurn = false;
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
@@ -160,6 +164,10 @@ export class Agent {
     this.deps.router.clearPin(this.pinKey);
     this.activeModelRef = ref;
     this.deps.store.append("model_change", ref);
+  }
+
+  noteRead(fullPath: string, content: string): void {
+    recordFileState({ fileState: this.fileState }, fullPath, content);
   }
 
   getCwd(): string {
@@ -247,7 +255,7 @@ export class Agent {
     const canSpawn = childDepth < limits.maxSubAgentDepth;
     const tools = this.deps.tools.scoped((t) => scopeAllows(profile.tools, t, true, canSpawn));
 
-    return new Agent(
+    const child = new Agent(
       {
         ...this.deps,
         events: new EventBus(),
@@ -274,6 +282,8 @@ export class Agent {
         logSessionId: this.options.logSessionId ?? this.deps.store.sessionId,
       }
     );
+    if (profile.name === "reviewer") child.setWriteScope([], true);
+    return child;
   }
 
   async run(prompt: string, signal?: AbortSignal): Promise<AgentResult> {
@@ -369,7 +379,8 @@ export class Agent {
       const file = join(dir, `${this.name}-${Date.now()}.jsonl`);
       writeFileSync(file, this.deps.store.getAllEntries().map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
       return file;
-    } catch {
+    } catch (err) {
+      reportProblem("subagent", `The transcript of ${this.name} could not be saved`, err);
       return undefined;
     }
   }
@@ -483,6 +494,8 @@ export class Agent {
     let turnTokens = 0;
     this.childTokens = 0;
     let stopHookRan = false;
+    let verifyRounds = 0;
+    this.editedThisTurn = false;
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
@@ -599,6 +612,14 @@ export class Agent {
               continue;
             }
           }
+          if (this.shouldVerify(verifyRounds, controller.signal)) {
+            verifyRounds++;
+            const failure = await this.verifyEdits(controller.signal);
+            if (failure) {
+              store.append("user_message", { content: `[verify] The checks failed after your edits. Fix the problems, then finish.\n${failure}` });
+              continue;
+            }
+          }
           completedNaturally = true;
           break;
         }
@@ -662,6 +683,7 @@ export class Agent {
                       if (req.isolation === "worktree") {
                         wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
                       }
+                      if (this.deps.profiles!.get(req.subagentType ?? "explore")?.tools !== "readonly") this.editedThisTurn = true;
                       const res = await this.spawn(req.subagentType ?? "explore", {
                         description: req.description,
                         attributionNodeId: attributionId,
@@ -687,6 +709,7 @@ export class Agent {
           );
 
           if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
+          if (result.ok && result.modifiedFile) this.editedThisTurn = true;
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -760,6 +783,20 @@ export class Agent {
     } finally {
       this.activeAbort = null;
     }
+  }
+
+  private shouldVerify(rounds: number, signal: AbortSignal): boolean {
+    return this.depth === 0 && this.editedThisTurn && rounds < 2 && !signal.aborted && this.getWriteScope() === null;
+  }
+
+  private async verifyEdits(signal: AbortSignal): Promise<string | null> {
+    const { config, events } = this.deps;
+    const commands = resolveVerifyCommands(config.verify, this.cwd);
+    if (commands.length === 0) return null;
+    events.emit({ type: "info", message: `Verifying: ${commands.join(", ")}` });
+    const res = await runVerify(commands, this.cwd, signal);
+    events.emit(res.ok ? { type: "info", message: "Verification passed." } : { type: "warning", message: "Verification failed; sending the output back to the model." });
+    return res.ok ? null : res.report;
   }
 
   private async streamWithOverflowRecovery(

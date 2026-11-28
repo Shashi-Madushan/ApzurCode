@@ -86,4 +86,26 @@ describe("edit format matrix (real agent loop over HTTP)", () => {
       world.cleanup();
     }
   });
+
+  test("editing a file that was never read is refused, then works after read_file", async () => {
+    const results: string[] = [];
+    const world = createWorld({
+      script: (req, i) => {
+        if (i > 0) results.push(lastToolResult(req));
+        if (i === 0) return { toolCalls: [{ name: "edit_file", args: edit("original", "patched") }] };
+        if (i === 1) return { toolCalls: [{ name: "read_file", args: { path: "f.txt" } }] };
+        if (i === 2) return { toolCalls: [{ name: "edit_file", args: edit("original", "patched") }] };
+        return { text: "done" };
+      },
+    });
+    try {
+      writeFileSync(join(world.workspace, "f.txt"), "original\n");
+      await world.agent.runTurn("patch it");
+      expect(results[0]).toContain("has not been read");
+      expect(results[2]).toContain("Edited");
+      expect(readFileSync(join(world.workspace, "f.txt"), "utf8")).toBe("patched\n");
+    } finally {
+      world.cleanup();
+    }
+  });
 });

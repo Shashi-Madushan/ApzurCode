@@ -239,7 +239,8 @@ export function getSuggestionsForInput(
 export function expandFileMentions(
   prompt: string,
   cwd: string
-): { expandedPrompt: string; attachedPaths: string[] } {
+): { expandedPrompt: string; attachedPaths: string[]; readFiles: Array<{ path: string; content: string }> } {
+  const readFiles: Array<{ path: string; content: string }> = [];
   const regex = /(?:^|\s)@([^\s]+)/g;
   const attachedPaths: string[] = [];
   const blocks: string[] = [];
@@ -272,6 +273,7 @@ export function expandFileMentions(
           text.length > maxChars
             ? `${text.slice(0, maxChars)}\n... [truncated ${text.length - maxChars} chars; use read_file for full file]`
             : text;
+        if (text.length <= maxChars) readFiles.push({ path: full, content: text });
         blocks.push(`<mentioned_file path="${rel}">\n${clipped}\n</mentioned_file>`);
         attachedPaths.push(rel);
       }
@@ -281,11 +283,12 @@ export function expandFileMentions(
   }
 
   if (blocks.length === 0) {
-    return { expandedPrompt: prompt, attachedPaths: [] };
+    return { expandedPrompt: prompt, attachedPaths: [], readFiles };
   }
 
   return {
     expandedPrompt: `${prompt}\n\n${blocks.join("\n\n")}`,
     attachedPaths,
+    readFiles,
   };
 }

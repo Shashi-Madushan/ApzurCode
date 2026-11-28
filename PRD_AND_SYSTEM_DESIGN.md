@@ -1,5 +1,7 @@
 # CLI Coding Agent — Product Requirements Document (PRD) & System Design
 
+> Status: original specification; some file names are out of date. The current audit is [docs/AGENT_AUDIT.md](docs/AGENT_AUDIT.md).
+
 > **Document Purpose:** Implementation-ready specification for building a local-first, multi-provider CLI coding agent in TypeScript with session tree memory, full file/bash tool execution, automatic context compaction, OpenAI-compatible provider management (optimized for free-tier LLM inference endpoints), and an interactive model selector.
 
 ---

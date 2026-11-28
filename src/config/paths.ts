@@ -170,6 +170,10 @@ export function ensureDir(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true });
 }
 
+export function getProblemLogPath(): string {
+  return join(getAppHome(), "problems.log");
+}
+
 export function getUsageLogPath(): string {
   return join(getAppHome(), "usage.jsonl");
 }

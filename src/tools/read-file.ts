@@ -45,7 +45,7 @@ export const readFileTool: ToolDefinition = {
       return { ok: false, output: `Error: Binary file detected (${stat.size} bytes): ${fullPath}` };
     }
 
-    recordFileState(ctx, fullPath);
+    recordFileState(ctx, fullPath, buf);
     const text = buf.toString("utf8");
     const lines = text.split(/\r?\n/);
     const { readFileDefaultLines, readFileMaxLines, readFileMaxLineChars } = ctx.config.limits.tools;

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { beginBashCheckpoint } from "./bash-checkpoint.ts";
 import { startBackground } from "./background.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
-import { sandboxAvailable, wrapInSandbox } from "./sandbox.ts";
+import { sandboxAvailable, toolCacheRoots, wrapInSandbox } from "./sandbox.ts";
 import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -62,7 +62,7 @@ export const bashTool: ToolDefinition = {
       const inner = { command: "/bin/bash", args: ["-lc", wrapped] };
       const boxed =
         ctx.config.sandbox && sandboxAvailable()
-          ? wrapInSandbox(inner, [ctx.workspaceRoot, ...ctx.config.allowedDirs])
+          ? wrapInSandbox(inner, [ctx.workspaceRoot, ...ctx.config.allowedDirs, ...toolCacheRoots()])
           : null;
       const spec = boxed ?? inner;
       const child = spawn(spec.command, spec.args, {

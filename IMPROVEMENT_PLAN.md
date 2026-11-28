@@ -1,5 +1,7 @@
 # Apzur Code — Weak-Point Audit & Improvement Plan
 
+> Status: most items are done or partial (see each row). The current audit and plan is [docs/AGENT_AUDIT.md](docs/AGENT_AUDIT.md).
+
 Audited on `main` at `43304a9` (2026-11-27). Baseline: `tsc --noEmit` clean, `bun test` 107/107.
 
 Companion documents: `PRD_AND_SYSTEM_DESIGN.md` (what the agent is specified to do), `AUDIT_AND_ROADMAP.md` (the first audit and what it fixed) and `PROVIDER_ROUTING_PLAN.md` (routing). This one covers what is still missing relative to a production-grade coding agent, the target architecture for memory and the agent runtime, and the order to build it in.

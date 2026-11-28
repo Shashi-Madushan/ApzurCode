@@ -1,4 +1,7 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readJsonOr, writeJsonAtomic } from "../config/json-store.ts";
+import { reportCorruptFile, reportProblem } from "../core/problems.ts";
+import { withFileLockSync } from "../memory/file-lock.ts";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { getRouterStatePath } from "../config/paths.ts";
 import type { RateLimitConfig } from "./types.ts";
@@ -60,6 +63,32 @@ interface PersistedState {
   hits: Record<string, number[]>;
   learned: Record<string, RateLimitConfig>;
   toolModes: Record<string, "native" | "prompt" | "none">;
+}
+
+export function mergeLedgerStates(disk: Partial<PersistedState> | null, mine: PersistedState, now: number): PersistedState {
+  const out: PersistedState = {
+    version: 1,
+    day: { ...(disk?.day ?? {}) },
+    cooldowns: { ...(disk?.cooldowns ?? {}) },
+    hits: {},
+    learned: { ...(disk?.learned ?? {}), ...mine.learned },
+    toolModes: { ...(disk?.toolModes ?? {}), ...mine.toolModes },
+  };
+  for (const [id, d] of Object.entries(mine.day)) {
+    const other = out.day[id];
+    if (!other || other.date < d.date) out.day[id] = d;
+    else if (other.date === d.date) out.day[id] = { date: d.date, req: Math.max(other.req, d.req), tok: Math.max(other.tok, d.tok) };
+  }
+  for (const [id, c] of Object.entries(mine.cooldowns)) {
+    const other = out.cooldowns[id];
+    if (!other || other.until < c.until) out.cooldowns[id] = c;
+  }
+  for (const id of new Set([...Object.keys(disk?.hits ?? {}), ...Object.keys(mine.hits)])) {
+    const all = [...(disk?.hits?.[id] ?? []), ...(mine.hits[id] ?? [])].filter((ts) => ts > now - DAY);
+    const unique = [...new Set(all)].sort((a, b) => a - b);
+    if (unique.length) out.hits[id] = unique;
+  }
+  return out;
 }
 
 const MIN = 60_000;
@@ -429,11 +458,12 @@ export class Ledger {
       }
       for (const [k, v] of this.learned) state.learned[k] = v;
       for (const [k, v] of this.toolModes) state.toolModes[k] = v;
-      const tmp = `${this.path}.tmp`;
-      writeFileSync(tmp, JSON.stringify(state, null, 1), "utf8");
-      renameSync(tmp, this.path);
-    } catch {
-      return;
+      withFileLockSync(this.path, () => {
+        const onDisk = existsSync(this.path) ? readJsonOr<Partial<PersistedState> | null>(this.path, null, "quota-ledger", "Quota history starts fresh.") : null;
+        writeJsonAtomic(this.path, mergeLedgerStates(onDisk, state, now));
+      });
+    } catch (err) {
+      reportProblem("quota-ledger", `Quota usage could not be saved to ${this.path}; limits are tracked only for this run`, err);
     }
   }
 
@@ -451,8 +481,8 @@ export class Ledger {
       for (const [id, h] of Object.entries(state.hits ?? {})) this.hits.set(id, h.filter((ts) => ts > now - DAY));
       for (const [k, v] of Object.entries(state.learned ?? {})) this.learned.set(k, v);
       for (const [k, v] of Object.entries(state.toolModes ?? {})) this.toolModes.set(k, v);
-    } catch {
-      return;
+    } catch (err) {
+      reportCorruptFile("quota-ledger", this.path, err, "Quota history starts fresh.");
     }
   }
 }

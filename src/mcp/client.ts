@@ -1,3 +1,4 @@
+import { reportProblem } from "../core/problems.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { McpServerConfig } from "../core/types.ts";
 import { scrubbedEnv } from "../tools/shell-env.ts";
@@ -69,8 +70,8 @@ export class McpClient {
         this.pending.delete(msg.id);
         if (msg.error) p.reject(new Error(msg.error.message ?? "MCP error"));
         else p.resolve(msg.result);
-      } catch {
-        continue;
+      } catch (err) {
+        reportProblem("mcp", "An MCP server sent a message that could not be parsed", err);
       }
     }
   }

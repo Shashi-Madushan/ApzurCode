@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:integration": "bun test tests/integration",
-    "check": "tsc --noEmit && bun test"
+    "check": "tsc --noEmit && bun test tests/unit tests/integration",
+    "eval": "bun run tests/eval/run.ts"
   },
   "engines": {
     "node": ">=22.18.0"
