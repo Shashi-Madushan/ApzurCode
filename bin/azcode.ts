@@ -25,7 +25,7 @@ function usageError(message: string): never {
 }
 
 function printHelp(): void {
-  console.log(`${BRAND.displayName} v${BRAND.version} — Local-first multi-provider CLI coding agent
+  console.log(`${BRAND.displayName} v${BRAND.version} by ${BRAND.company} — Local-first multi-provider CLI coding agent
 
 Usage:
   ${BRAND.commandName} [options]

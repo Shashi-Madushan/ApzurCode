@@ -1,6 +1,6 @@
 # AI-DLC workflow: build progress
 
-Built-in, 1.x-style AI-DLC workflow for Azli, started with `/aidlc <request>`.
+Built-in, 1.x-style AI-DLC workflow for azcode, started with `/aidlc <request>`.
 Reference: awslabs/aidlc-workflows v1.0.1 (core-workflow.md, common/question-format-guide.md, construction/code-generation.md).
 Long-term goal: make this the default way the agent works, not a separate command.
 

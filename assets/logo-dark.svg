@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" width="400" height="280" role="img" aria-label="apzur code">
-  <title>Apzur Code</title>
-  <rect width="200" height="140" fill="#0F1218"/>
-  <text x="24" y="78" font-size="38" font-weight="500" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">apzur</text>
-  <rect x="150" y="48" width="14" height="32" rx="2" fill="#38BDF8"/>
-  <text x="26" y="104" font-size="12" letter-spacing="6" fill="#38BDF8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">CODE</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 140" width="480" height="280" role="img" aria-label="azcode by apzur">
+  <title>azcode by Apzur</title>
+  <rect width="240" height="140" fill="#0F1218"/>
+  <text x="22" y="78" font-size="38" font-weight="500" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="138" lengthAdjust="spacingAndGlyphs">az<tspan fill="#38BDF8">code</tspan></text>
+  <rect x="166" y="48" width="14" height="32" rx="2" fill="#38BDF8"/>
+  <text x="24" y="104" font-size="12" letter-spacing="6" fill="#7B8794" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">BY APZUR</text>
 </svg>

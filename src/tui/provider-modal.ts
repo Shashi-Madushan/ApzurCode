@@ -258,7 +258,7 @@ export function renderProviderManagerModal(
     subtitle: `${tab1}   ${tab2}   ${STYLE.dim}(Tab to switch)${STYLE.reset}`,
     lines: [
       "",
-      `${STYLE.dim}When your active model hits HTTP 429/503, Apzur Code automatically fails over in this order:${STYLE.reset}`,
+      `${STYLE.dim}When your active model hits HTTP 429/503, azcode automatically fails over in this order:${STYLE.reset}`,
       "",
       ...chainLines,
       ...statusLine,

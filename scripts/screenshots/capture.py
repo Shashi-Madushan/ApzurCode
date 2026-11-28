@@ -16,7 +16,7 @@ def session(cols, rows, steps, extra=()):
     if pid == 0:
         os.chdir(workspace)
         env = dict(os.environ, APZUR_HOME=os.path.join(WORK, "home"), TERM="xterm-256color", COLORTERM="truecolor")
-        os.execvpe("bun", ["bun", os.path.join(ROOT, "bin/azli.ts"), "--provider", "demo", "-m", "demo-model", *extra], env)
+        os.execvpe("bun", ["bun", os.path.join(ROOT, "bin/azcode.ts"), "--provider", "demo", "-m", "demo-model", *extra], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     buf = bytearray()
 

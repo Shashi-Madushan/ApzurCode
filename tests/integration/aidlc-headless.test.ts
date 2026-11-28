@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 async function runCli(args: string[], env: Record<string, string>, cwd: string) {
-  const proc = Bun.spawn(["bun", join(ROOT, "bin/azli.ts"), ...args], { cwd, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["bun", join(ROOT, "bin/azcode.ts"), ...args], { cwd, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { out, err, code };
 }

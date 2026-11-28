@@ -60,7 +60,7 @@ describe("AI-DLC over the real agent loop", () => {
     expect(state).toContain("- [x] code-generation@main — done");
     expect(state).toContain("- [x] build-and-test — done");
     const firstRequest = world.provider.requests[0]!;
-    expect(firstRequest.system).toContain("Apzur Code");
+    expect(firstRequest.system).toContain("azcode");
     expect(String(firstRequest.messages.at(-1)!.content)).toContain("Original request: add a health endpoint");
   });
 

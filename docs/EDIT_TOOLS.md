@@ -1,6 +1,6 @@
 # How the file-editing tools work, and what we copied
 
-Azli's `edit_file`, `multi_edit` and `write_file` follow what the best open-source agents do. This page records what I read, what we adopted and what we left out on purpose.
+azcode's `edit_file`, `multi_edit` and `write_file` follow what the best open-source agents do. This page records what I read, what we adopted and what we left out on purpose.
 
 Sources marked (code) are the real source files read on 27 Nov 2026. Sources marked (write-up) are third-party descriptions; their details may lag behind the current releases.
 

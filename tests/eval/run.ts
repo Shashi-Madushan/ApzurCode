@@ -13,14 +13,14 @@ const flag = (name: string) => {
 const provider = flag("--provider");
 const model = flag("--model");
 const only = flag("--task");
-const cli = resolve(import.meta.dirname, "../../bin/azli.ts");
+const cli = resolve(import.meta.dirname, "../../bin/azcode.ts");
 
 const rows: string[] = [];
 let passed = 0;
 const tasks = TASKS.filter((t) => !only || t.id === only);
 
 for (const task of tasks) {
-  const dir = mkdtempSync(join(tmpdir(), `azli-eval-${task.id}-`));
+  const dir = mkdtempSync(join(tmpdir(), `azcode-eval-${task.id}-`));
   for (const [name, content] of Object.entries(task.files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), content);

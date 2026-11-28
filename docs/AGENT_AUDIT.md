@@ -1,4 +1,4 @@
-# Azli agent audit: does it work like an engineering team?
+# azcode agent audit: does it work like an engineering team?
 
 Audited on branch `fix/file-editing` at `c76e8f2` (28 Nov 2026).
 
@@ -6,11 +6,11 @@ Audited on branch `fix/file-editing` at `c76e8f2` (28 Nov 2026).
 
 ## Verdict
 
-Azli is a strong **single engineer with good safety habits**. It is not yet a **team**. The pieces for a team exist (subagents, worktrees, shared memory, the AI-DLC workflow), but nothing makes the agent plan, review and verify its own work unless the model chooses to. The biggest risks are not features: they are that the work has never been run against a real model, and that most of it is not merged.
+azcode is a strong **single engineer with good safety habits**. It is not yet a **team**. The pieces for a team exist (subagents, worktrees, shared memory, the AI-DLC workflow), but nothing makes the agent plan, review and verify its own work unless the model chooses to. The biggest risks are not features: they are that the work has never been run against a real model, and that most of it is not merged.
 
 ## How it works
 
-1. `bin/azli.ts` starts the TUI or headless mode. Both build one `Agent`.
+1. `bin/azcode.ts` starts the TUI or headless mode. Both build one `Agent`.
 2. `Agent.runTurn` loops: rebuild messages from the session tree, prune at 60 percent, compact at 75 percent, stream through the router (retry, failover, overflow recovery), run tool calls, repeat until the model stops calling tools or hits 25 steps.
 3. Subagents are the same `Agent` with a profile (`explore`, `general`, or your own in `.apzur/agents`). They run in memory, share a task board, and can work in a git worktree.
 4. `/aidlc` is a separate driver that runs one turn per stage and enforces the process in code.
@@ -89,7 +89,7 @@ Checked the turn loop (steps, steering, stop hook, verify, subagents) and every 
 - A command file named like a built-in (`help.md`, `clear.md`) silently replaced the built-in, while the popup still showed the built-in. Built-ins now win and the TUI names the ignored files. Files whose names no command can match (`fix.tests.md`) are reported and skipped.
 - A slash command typed while a turn or `/aidlc` ran was sent to the model as steering text. Commands that change the session now wait with a message; `/help`, `/context`, `/memory`, `/agents`, `/mode`, `/router` and `/exit` still run.
 - Calling the read-only reviewer, or a subagent in its own worktree, made the main tree count as edited and ran the checks for nothing.
-- `azli -p "/commit"` sent the literal text; prompt commands now expand in headless mode too.
+- `azcode -p "/commit"` sent the literal text; prompt commands now expand in headless mode too.
 - Unknown CLI options, a stray argument, a missing option value, a bad `--output-format` or `--max-steps` were ignored; they now stop with a message.
 - `/mode bogus` cycled the mode; it now lists the valid modes.
 - `/help` was a hand-kept list missing `/providers`, `/router`, `/help` and the prompt commands. It is now built from the same list as the `/` popup. `/router` is in the popup, and the duplicate `/sessions` row is folded into `/resume` (both still work).

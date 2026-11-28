@@ -1,17 +1,17 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" alt="Apzur Code" width="260">
+    <img src="assets/logo-light.svg" alt="azcode by Apzur" width="300">
   </picture>
 </p>
 
-# Apzur Code — Local-First Multi-Provider Coding Agent
+# azcode by Apzur — Local-First Multi-Provider Coding Agent
 
 <p align="center">
-  <img src="docs/images/tui-welcome.svg" alt="Apzur Code startup screen with the apzur wordmark, model, mode and context" width="860">
+  <img src="docs/images/tui-welcome.svg" alt="azcode startup screen with the azcode wordmark, model, mode and context" width="860">
 </p>
 
-**Apzur Code** is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
+**azcode** (by Apzur) is a zero-dependency, pure TypeScript terminal coding agent with a full-screen ANSI TUI, PWD-aware `@file`/`@folder` mentions, multi-provider OpenAI-compatible routing (with built-in free-tier presets and automatic `429` failover), crash-safe JSONL session trees, persistent project memory, and a 3-tier automatic context compaction pipeline.
 
 ---
 
@@ -21,7 +21,7 @@ These are captured from the real TUI running against a scripted local provider (
 
 **Startup.** The wordmark header is drawn with truecolor half-blocks, next to the active model, permission mode, context budget and compaction setting.
 
-<p align="center"><img src="docs/images/tui-logo.svg" alt="The Apzur Code terminal wordmark" width="420"></p>
+<p align="center"><img src="docs/images/tui-logo.svg" alt="The azcode terminal wordmark" width="420"></p>
 
 **Edit, verify, report.** Tool calls appear as cards with their duration, and edits show a unified diff.
 
@@ -61,7 +61,7 @@ Regenerate them after UI changes with `scripts/screenshots/run.sh` (needs `bun` 
 
 ### Prerequisites
 - **Bun 1.1+** (recommended) or **Node.js 22.6+** (native TypeScript execution).
-- Zero `npm install` required — Apzur Code uses only built-in runtime APIs (`fetch`, `node:fs`, `node:child_process`, `node:crypto`).
+- Zero `npm install` required — azcode uses only built-in runtime APIs (`fetch`, `node:fs`, `node:child_process`, `node:crypto`).
 
 ### Configure a Provider & Launch
 Export any free-tier API key (or run a local server such as Ollama or LM Studio):
@@ -73,26 +73,26 @@ export GROQ_API_KEY="your-key"
 export OPENROUTER_API_KEY="your-key"
 
 # Launch the full-screen interactive TUI
-bun run bin/azli.ts
+bun run bin/azcode.ts
 # or with Node 22+:
-node bin/azli.ts
+node bin/azcode.ts
 ```
 
-To run it as `azli` from anywhere, link it once from the repo root (needs `bun` on your `PATH`, since the entry point uses a bun shebang):
+To run it as `azcode` from anywhere, link it once from the repo root (needs `bun` on your `PATH`, since the entry point uses a bun shebang):
 
 ```bash
 npm link
-azli
+azcode
 ```
 
 You can also add custom OpenAI-compatible endpoints interactively inside the TUI using `/providers add`.
 
 ### CLI Flags & Headless Mode
 ```bash
-azli [options]
-azli -p "<prompt>" [--output-format text|json|stream-json]
-azli providers [list|refresh]
-azli router [status|probe [provider/model]|reset]
+azcode [options]
+azcode -p "<prompt>" [--output-format text|json|stream-json]
+azcode providers [list|refresh]
+azcode router [status|probe [provider/model]|reset]
 ```
 
 | Flag | Description |
@@ -113,7 +113,7 @@ azli router [status|probe [provider/model]|reset]
 
 ## 2. Architecture & How It Works
 
-Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent.ts`) via a typed `EventBus` (`src/core/events.ts`).
+azcode separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`src/core/headless.ts`) from the **agent runtime** (`src/core/agent.ts`) via a typed `EventBus` (`src/core/events.ts`).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -170,7 +170,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `Alt+Enter` / `Shift+Enter` | Insert a newline in the prompt composer |
 | `↑` / `↓` | Navigate suggestions/modals, or cycle prompt history when popup is closed |
 | `Ctrl+U` | Clear the input composer |
-| `Ctrl+C` | Abort active stream, or exit Apzur Code when idle |
+| `Ctrl+C` | Abort active stream, or exit azcode when idle |
 
 ### Slash Commands
 | Command | Purpose |
@@ -207,7 +207,7 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 - **Questions** are written to a file as `A) … B) … X) Other` with an `[Answer]:` tag; the TUI shows them one at a time as a panel and writes your picks back into the file.
 - **Gates.** `a` approves, `c` types the changes you want (the stage re-runs with your feedback), `Esc` cancels the run.
 - **Files.** Documents and state go in `aidlc-docs/` (`aidlc-state.md`, `audit.md` with every input and approval, and one folder per phase). Application code goes in the workspace root. During documentation stages the file-editing tools can only write inside `aidlc-docs/`, and `bash` is limited to read-only commands (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `find`, read-only `git`) with no pipes or redirects. Code Generation and Build and Test may write and run builds, so turn on the opt-in sandbox if you want those confined too.
-- **Headless.** `azli -p "<request>" --aidlc --auto-approve` runs the whole workflow with no one at the keyboard. The model answers its own questions and every gate is approved, and each auto decision is marked in `audit.md`.
+- **Headless.** `azcode -p "<request>" --aidlc --auto-approve` runs the whole workflow with no one at the keyboard. The model answers its own questions and every gate is approved, and each auto decision is marked in `audit.md`.
 - **Your own stage prompts.** A file named `<stage-id>.md` (for example `requirements-analysis.md`) in `.apzur/aidlc/` or `~/.apzur/aidlc/` replaces that stage's prompt, and `<stage-id>.plan.md` replaces its planning prompt. The project folder wins. The routing instructions are kept either way. Repository files are trusted like `AGENTS.md`, so review them in repositories you do not control.
 
 Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md).
@@ -254,7 +254,7 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 
 ## 5. Multi-Provider Engine & Free-Tier Presets
 
-Apzur Code connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ships with built-in presets in `src/providers/presets.ts`:
+azcode connects to any OpenAI-compatible `/v1/chat/completions` endpoint and ships with built-in presets in `src/providers/presets.ts`:
 
 | Preset ID | Endpoint Host & Path | Auth | Notes |
 | :--- | :--- | :--- | :--- |
@@ -270,10 +270,10 @@ Apzur Code connects to any OpenAI-compatible `/v1/chat/completions` endpoint and
 The full list is in `src/providers/catalog.ts`: 50 providers. Enabled by default (each needs a key): Gemini, Groq, Cerebras, OpenRouter, Mistral, NVIDIA NIM, GitHub Models, SambaNova, Ollama Cloud, Z.ai, Hugging Face and Cloudflare Workers AI (key as `account_id:api_token`). Disabled until you turn them on: Cohere, Zhipu (bigmodel.cn), ModelScope, Pollinations, AI Horde (anonymous, no streaming, prompts visible to volunteer workers), Puter (native protocol), a self-hosted FreeLLMAPI gateway, and 28 community relays imported from FreeLLMAPI's registry. Relays and the other disabled providers carry no models in `auto`: enable one, run `/providers test <id>` to discover models, then add the ones you trust with `/router pool <name> provider/model ...` or the model picker's favorite key. Adding a provider is a data entry: base URL, key env var, quirks, and models with tier, family and limits.
 
 - **Credentials:** Resolved from environment variables first, or saved in `~/.apzur/credentials.json` (`0600`). Several keys per provider are supported: `GROQ_API_KEY=key1,key2`. Use your own keys and respect each provider's terms; catalog entries with restrictions carry a `tosNote`.
-- **Auto routing:** the default model is `auto`. Apzur Code picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
+- **Auto routing:** the default model is `auto`. azcode picks the best available route, pins it per conversation so the provider's prompt cache stays warm, and fails over only when that route is unusable (daily or per-minute limit, bad key, prompt too large, timeout, empty answer). Failover order: same model on another key, same model on another provider, same tier, lower tier. It rebalances only at cache breaks (after compaction, or when the pinned route is nearly out of quota). Pools: `auto`, `auto:fast` (used by explore subagents), `auto:long` (200k+ context), plus custom pools in `providers.json`. A concrete `provider/model` still works and fails over to same-family models first.
 - **Limits:** a persistent ledger (`~/.apzur/router-state.json`) tracks requests and tokens per model and key for the minute and the UTC day, learns real limits from provider headers and error bodies, and uses cooldowns that grow with repeated failures. Routes whose limits cannot fit the prompt are skipped without a request.
-- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `azli router probe` (or `/router probe`) tests each model.
-- **Visibility:** `/router` and `azli router status` show every route with state, remaining quota, cache hit rate and which route is serving. `azli router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
+- **Tools on any model:** tool schemas are adapted per provider, plain-text tool calls are rescued into real calls, and models without native tools use a text protocol. `azcode router probe` (or `/router probe`) tests each model.
+- **Visibility:** `/router` and `azcode router status` show every route with state, remaining quota, cache hit rate and which route is serving. `azcode router reset` clears cooldowns. Headless JSON output includes the attempt trace and cached tokens.
 
 ---
 
@@ -355,7 +355,7 @@ All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits l
 
 ```text
 cli-agent/
-├── bin/azli.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
+├── bin/azcode.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
 │   ├── aidlc/                  # stages.ts, state.ts, driver.ts, questions.ts, overrides.ts, audit.ts
@@ -387,4 +387,4 @@ bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 
 ## Naming and migration
 
-Apzur Code is the product name; the command is `azli` (`apzur` still works as an alias). Config lives in `~/.apzur` (override with `APZUR_HOME`). On first run an existing `~/.forge` folder is copied over, and `FORGE_HOME`, per-project `.forge/` and `.forgeignore` are still honoured as fallbacks.
+azcode is the product and the command, made by Apzur. The old `azli` and `apzur` commands still work as aliases. Config lives in `~/.apzur` (override with `APZUR_HOME`). On first run an existing `~/.forge` folder is copied over, and `FORGE_HOME`, per-project `.forge/` and `.forgeignore` are still honoured as fallbacks.

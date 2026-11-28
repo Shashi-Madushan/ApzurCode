@@ -7,6 +7,8 @@ export interface BrandConfig {
   commandName: string;
   /** Display title shown in the TUI header and --help */
   displayName: string;
+  /** Company that makes the product */
+  company: string;
   /** Semantic version */
   version: string;
   /** One-line welcome message shown on fresh sessions */
@@ -20,23 +22,23 @@ export interface BrandConfig {
 }
 
 export const BRAND: BrandConfig = {
-  commandName: "azli",
-  displayName: "Apzur Code",
+  commandName: "azcode",
+  displayName: "azcode",
+  company: "Apzur",
   version: "0.2.0",
   welcomeMessage: "Type a task, use @ to mention files/folders in your current directory, or / for commands.",
   accentRgb: [56, 158, 250],
-  wordmarkCaption: "C O D E",
+  wordmarkCaption: "b y   a p z u r",
   wordmarkGrid: [
-    " ####  #####  ###### ##  ## ## ###",
-    "    ## ##  ##     ## ##  ## ###  #",
-    " ##### ##  ##    ##  ##  ## ##    ",
-    "##  ## ##  ##   ##   ##  ## ##    ",
-    "##  ## ##  ##  ##    ##  ## ##    ",
-    "##  ## ##  ## ##     ##  ## ##    ",
-    " ##### #####  ######  ##### ##    ",
-    "       ##                         ",
-    "       ##                         ",
-    "       ##                         ",
+    "                           ##      ",
+    "                           ##      ",
+    " ###  #####  ####  ###   ####  ### ",
+    "   ##    ## ##    ## ## ## ## ## ##",
+    " ####   ##  ##    ## ## ## ## #####",
+    "## ##  ##   ##    ## ## ## ## ##   ",
+    "## ## ##    ##    ## ## ## ## ##   ",
+    " #### #####  ####  ###   ####  ####",
+    "                                   ",
+    "                                   ",
   ],
-
 };
