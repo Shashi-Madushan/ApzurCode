@@ -154,3 +154,13 @@ The 40-step limit cut long tasks off, and the 1,000,000-token turn budget was st
 - caps where nobody is watching: subagents 80 steps (was 20), the reviewer 30 (was 15), headless `-p` 200 unless `--max-steps` is given (`0` = no limit).
 
 All of these can be set in `~/.apzur/settings.json` under `limits.agent`.
+
+## Fifth pass: seeing and stopping subagents
+
+Subagents used to show only as one chat line each. Now:
+
+- the prompt box border shows `⧉ N subagents running · M queued · /agents` while any are active;
+- `/agents` lists every subagent of the session with status, elapsed time, tool calls, steps and tokens; `Enter` shows its recent tool calls, its report or error and the transcript path; `x` stops that agent alone (it also works on queued ones);
+- Esc stops background subagents together with the turn (they used to keep running unseen);
+- a permission prompt from a subagent no longer closes an open panel: the panel comes back after the prompt is answered.
+

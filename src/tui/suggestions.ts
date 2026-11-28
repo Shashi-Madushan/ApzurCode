@@ -58,7 +58,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "/tree", description: "Browse & switch branches in the JSONL session tree" },
   { name: "/fork", description: "Fork the current session branch into a new session" },
   { name: "/resume", description: "Resume or delete saved sessions (also /sessions)" },
-  { name: "/agents", description: "List subagent profiles and custom commands" },
+  { name: "/agents", description: "See, inspect and stop running subagents" },
   { name: "/aidlc", description: "Run the AI-DLC workflow: /aidlc <request> or /aidlc resume" },
   { name: "/rewind", description: "Undo the file changes of the last turn" },
   { name: "/memory", description: "Inspect loaded AGENTS.md and MEMORY.md" },

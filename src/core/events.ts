@@ -20,7 +20,7 @@ export type AgentEvent =
   | { type: "subagent_start"; id: string; name: string; subagentType: string; description: string }
   | { type: "subagent_progress"; id: string; name: string; message: string }
   | { type: "subagent_queued"; id: string; name: string }
-  | { type: "subagent_end"; id: string; name: string; ok: boolean; steps: number; totalTokens: number }
+  | { type: "subagent_end"; id: string; name: string; ok: boolean; aborted?: boolean; steps: number; totalTokens: number; report?: string; transcript?: string }
   | { type: "turn_end"; steps: number; aborted?: boolean };
 
 export type EventListener = (event: AgentEvent) => void;

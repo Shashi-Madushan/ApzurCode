@@ -27,6 +27,7 @@ export interface SlashHost {
   openModelPicker(): void;
   openTreePicker(): void;
   openSessionsManager(): void;
+  openAgentsPanel(): void;
   openProvidersManager(submode?: ProviderManagerState["submode"]): void;
   forkSession(): void;
   clearSession(): void;
@@ -251,16 +252,9 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       say(res.created ? `Created ${res.path}` : `${res.path} already exists.`);
       return false;
     }
-    case "/agents": {
-      const lines = host
-        .getAgent()
-        .getProfiles()
-        .filter((p) => p.name !== "main")
-        .map((p) => `${p.name.padEnd(14)} ${p.description}`);
-      const custom = Array.from(host.customCommands.keys()).map((n) => `/${n}`).join(" ") || "(none)";
-      say(`Subagent profiles (used by the task tool):\n${lines.join("\n")}\nCustom commands: ${custom}`);
+    case "/agents":
+      host.openAgentsPanel();
       return false;
-    }
     case "/aidlc":
       host.startAidlc(rest.join(" ").replace(/^resume$/i, "").trim());
       return false;

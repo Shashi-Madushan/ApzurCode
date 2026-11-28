@@ -43,6 +43,14 @@ These are captured from the real TUI running against a scripted local provider (
 
 <img src="docs/images/tui-aidlc-gate.svg" alt="AI-DLC approval gate with Approve and Request changes" width="860">
 
+**Subagents.** While subagents run, the prompt box shows how many are running and queued. `/agents` lists them: `Enter` opens one to see its activity and report, `x` stops it.
+
+<img src="docs/images/tui-agents-running.svg" alt="Four background subagents in the chat, with the prompt box showing 3 subagents running and 1 queued" width="860">
+
+<img src="docs/images/tui-agents-panel.svg" alt="The /agents panel listing three running subagents and one stopped" width="860">
+
+<img src="docs/images/tui-agents-detail.svg" alt="Detail view of one subagent with its task and recent tool calls" width="860">
+
 **Slash commands.** Type `/` for the command menu, or `@` to mention files and folders.
 
 <img src="docs/images/tui-slash-menu.svg" alt="Slash command menu listing 18 commands" width="860">
@@ -187,6 +195,7 @@ azcode separates its **full-screen TUI** (`src/tui/`) and **headless runner** (`
 | `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
 | `/aidlc <request>` | Run the built-in AI-DLC workflow (Inception stages with approval gates, state in `aidlc-docs/`); `/aidlc resume` continues a saved run. Progress: [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md) |
 | `/commit`, `/pr` | Built-in prompts for small focused commits and for a pull request description; override them with a file of the same name in `.apzur/commands/` |
+| `/agents` | List this session's subagents (running first) with status, time, tool calls and tokens; `Enter` shows recent activity, the report and the transcript path, `x` stops one. While any run, the prompt box shows `⧉ N subagents running · M queued` |
 | `/memory` | Show loaded `AGENTS.md`, `USER.md`, and `MEMORY.md` paths and contents |
 | `/init` | Generate a starter `AGENTS.md` in the workspace root |
 | `/clear` | Start a fresh session |
@@ -232,7 +241,7 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 *\*In `auto` mode, safe read-only shell commands (`ls`, `pwd`, `cat`, `git status/diff/log`, `rg`, etc.) run without prompting.*
 
 ### Subagents, Sandbox, Hooks & Usage
-- **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels.
+- **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels. Esc stops background subagents along with the turn.
 - **No step limit, with a loop guard:** a turn runs until the work is done, so long tasks are not cut off. Repeated identical calls, or repeated failures on one file, add a corrective note; after 3 such notes with no successful edit in between (`limits.agent.maxGuardHitsPerTurn`), the turn stops and waits for you. Esc stops a turn at any time. To set a cap, use `limits.agent.maxStepsPerTurn` or `limits.agent.maxTokensPerTurn` (0 means no limit, the default). Subagents stop at 80 steps (`subAgentMaxSteps`), the reviewer at 30, and `-p` runs at 200 unless you pass `--max-steps` (0 for no limit).
 - **Bash sandbox:** on by default where available. It confines bash writes to the workspace, `allowedDirs`, temp dirs and package-manager caches (`~/.bun`, `~/.npm`, `~/.cache`, `~/.cargo`, `~/Library/Caches`), using seatbelt on macOS and bubblewrap on Linux. It does not limit network access. Set `"sandbox": false` in `~/.apzur/settings.json` to turn it off; the project cannot change it. Skipped if the tool is missing.
 - **Automatic checks:** after a turn that edited files, the agent runs the project's checks and sends failures back to the model, at most twice. By default they are found from `package.json` (`check`, or `typecheck`, `lint` and `test`), `Cargo.toml` or `go.mod`. Set `"verify": ["bun run typecheck", "bun test"]` or `"verify": false` in `~/.apzur/settings.json`; the project cannot set it, because it runs commands. The checks run outside the bash sandbox.

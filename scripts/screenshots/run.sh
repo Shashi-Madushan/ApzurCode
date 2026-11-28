@@ -19,6 +19,9 @@ render model-picker docs/images/tui-model-picker.svg 120 34 "azcode — model pi
 render providers docs/images/tui-providers.svg 120 34 "azcode — providers"
 render aidlc-questions docs/images/tui-aidlc-questions.svg 120 34 "azcode — AI-DLC questions"
 render aidlc-gate docs/images/tui-aidlc-gate.svg 120 34 "azcode — AI-DLC approval gate"
+render agents-running docs/images/tui-agents-running.svg 120 34 "azcode — subagents running"
+render agents-panel docs/images/tui-agents-panel.svg 120 34 "azcode — /agents panel"
+render agents-detail docs/images/tui-agents-detail.svg 120 34 "azcode — subagent detail"
 render narrow docs/images/tui-narrow.svg 70 28 "azcode — narrow terminal"
 
 rm -rf "$work"

@@ -118,6 +118,21 @@ try:
         ],
         extra=("--permission-mode", "accept-edits"),
     )
+    session(
+        120,
+        34,
+        [
+            ("type", "check the api module in parallel\r", 3.5),
+            ("shot", "agents-running", 0.1),
+            ("type", "/agents\r", 0.6),
+            ("type", "\x1b[B", 0.3),
+            ("type", "x", 1.0),
+            ("shot", "agents-panel", 0.1),
+            ("type", "\x1b[A", 0.3),
+            ("type", "\r", 0.6),
+            ("shot", "agents-detail", 0.1),
+        ],
+    )
     session(70, 28, [("shot", "narrow", 0.2)])
 finally:
     server.kill()

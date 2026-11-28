@@ -296,6 +296,7 @@ describe("slash commands", () => {
       openModelPicker: () => calls.push("model"),
       openTreePicker: () => calls.push("tree"),
       openSessionsManager: () => calls.push("sessions"),
+      openAgentsPanel: () => calls.push("agents"),
       openProvidersManager: () => calls.push("providers"),
       forkSession: () => calls.push("fork"),
       clearSession: () => calls.push("clear"),
@@ -331,18 +332,16 @@ describe("slash commands", () => {
     expect(said[2]!.text).toContain('Unknown mode "bogus"');
   });
 
-  test("/context, /compact, /agents and /help report", async () => {
-    const { host, said } = makeHost();
+  test("/context, /compact, /help report and /agents opens the panel", async () => {
+    const { host, said, calls } = makeHost();
     await runSlashCommand("/context", host);
     await runSlashCommand("/compact focus on tests", host);
     await runSlashCommand("/agents", host);
     await runSlashCommand("/help", host);
     expect(said[0]!.text).toContain("2.0K / 100.0K");
     expect(said[1]).toEqual({ kind: "compaction", text: "compacted:focus on tests" });
-    expect(said[2]!.text).toContain("explore");
-    expect(said[2]!.text).not.toContain("main ");
-    expect(said[2]!.text).toContain("/fix");
-    expect(said[3]!.text).toContain("/agents");
+    expect(calls).toContain("agents");
+    expect(said[2]!.text).toContain("/agents");
   });
 
   test("/rewind with no turns, /provider list and usage, unknown command", async () => {

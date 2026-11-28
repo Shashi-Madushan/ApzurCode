@@ -23,6 +23,15 @@ export interface ChatEffect {
 
 export type SubagentTracker = Map<string, { block: ChatBlock; label: string; tools: number }>;
 
+function taskPreview(raw: string): string {
+  try {
+    const a = JSON.parse(raw) as { subagent_type?: string; description?: string; background?: boolean };
+    return `${a.subagent_type ?? "general"}: ${a.description ?? ""}${a.background ? " (background)" : ""}`;
+  } catch {
+    return raw.replace(/\s+/g, " ").slice(0, 90);
+  }
+}
+
 function findToolBlock(blocks: ChatBlock[], toolCallId: string): ChatBlock | undefined {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!;
@@ -58,7 +67,7 @@ export function applyChatEvent(
     case "tool_call_start": {
       const last = blocks[blocks.length - 1];
       if (last && last.kind === "assistant") last.running = false;
-      const preview = ev.toolCall.arguments.replace(/\s+/g, " ").slice(0, 90);
+      const preview = ev.toolCall.name === "task" ? taskPreview(ev.toolCall.arguments) : ev.toolCall.arguments.replace(/\s+/g, " ").slice(0, 90);
       blocks.push({
         kind: "tool",
         toolCallId: ev.toolCall.id,
@@ -123,7 +132,7 @@ export function applyChatEvent(
     case "subagent_end": {
       const entry = subagents.get(ev.id);
       if (entry) {
-        entry.block.text = `${ev.ok ? "✓" : "✗"} ${entry.label} · ${ev.steps} steps · ${formatTokenCount(ev.totalTokens)} tokens`;
+        entry.block.text = `${ev.ok ? "✓" : ev.aborted ? "■" : "✗"} ${entry.label}${ev.aborted ? " · stopped" : ""} · ${ev.steps} steps · ${formatTokenCount(ev.totalTokens)} tokens`;
         subagents.delete(ev.id);
       }
       return {};
