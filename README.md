@@ -37,9 +37,15 @@ These are captured from the real TUI running against a scripted local provider (
 
 <img src="docs/images/tui-providers.svg" alt="Provider and API key manager docked above the prompt" width="860">
 
+**AI-DLC workflow.** `/aidlc <request>` asks its questions and gates in panels docked above the prompt: pick an answer with a letter, the arrow keys or a click.
+
+<img src="docs/images/tui-aidlc-questions.svg" alt="AI-DLC question panel with three answer options" width="860">
+
+<img src="docs/images/tui-aidlc-gate.svg" alt="AI-DLC approval gate with Approve and Request changes" width="860">
+
 **Slash commands.** Type `/` for the command menu, or `@` to mention files and folders.
 
-<img src="docs/images/tui-slash-menu.svg" alt="Slash command menu listing 17 commands" width="860">
+<img src="docs/images/tui-slash-menu.svg" alt="Slash command menu listing 18 commands" width="860">
 
 **Narrow terminals.** Below 74 columns the header collapses to a two-line bar and the footer shortens its hints.
 
@@ -98,6 +104,8 @@ azli router [status|probe [provider/model]|reset]
 | `--provider <id>` | Override the active LLM provider (`gemini`, `groq`, `openrouter`, `ollama`, etc.) |
 | `-m, --model <id>` | Override the active model ID |
 | `--permission-mode <mode>` | Override permission mode: `plan`, `manual`, `accept-edits`, or `auto` |
+| `--aidlc` | With `-p`: run the AI-DLC workflow on the prompt (requires `--auto-approve`) |
+| `--auto-approve` | Let the model answer AI-DLC questions and approve every gate; logged in the audit |
 | `-v, --version` | Print version |
 | `-h, --help` | Print CLI help |
 
@@ -177,11 +185,33 @@ Apzur Code separates its **full-screen TUI** (`src/tui/`) and **headless runner*
 | `/compact [focus]` | Trigger structured context compaction immediately with optional focus guidance |
 | `/context` | Print live token count, effective window, and total session tokens |
 | `/rewind [nodeId]` | Restore pre-edit file snapshots from the last (or specified) assistant turn |
+| `/aidlc <request>` | Run the built-in AI-DLC workflow (Inception stages with approval gates, state in `aidlc-docs/`); `/aidlc resume` continues a saved run. Progress: [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md) |
 | `/memory` | Show loaded `AGENTS.md`, `USER.md`, and `MEMORY.md` paths and contents |
 | `/init` | Generate a starter `AGENTS.md` in the workspace root |
 | `/clear` | Start a fresh session |
 | `/help` | Display shortcuts and command reference |
 | `/exit` | Save session and exit |
+
+### AI-DLC Workflow (`/aidlc`)
+`/aidlc <request>` runs the request through a built-in version of the [AI-DLC 1.x](https://github.com/awslabs/aidlc-workflows) workflow instead of one free-form turn. The model does the thinking inside each stage; code enforces the process: it runs the stages in order, checks each stage wrote its output file, collects answers, stops at an approval gate after each stage and keeps the state on disk, so a run can be stopped and resumed with `/aidlc resume`.
+
+| Phase | Stages (conditional ones are marked) |
+| :--- | :--- |
+| Inception | Workspace Detection, Reverse Engineering (existing code only), Requirements Analysis, User Stories (conditional), Workflow Planning, Application Design (conditional), Units Generation (conditional) |
+| Construction | Per unit, in build order: Functional Design, NFR Requirements, NFR Design, Infrastructure Design (all conditional), Code Generation. Then Build and Test once for all units |
+| Operations | Placeholder, as in AI-DLC 1.x |
+
+- **Plan, then generate.** User Stories, Application Design, Units Generation, the four conditional Construction stages and Code Generation first write a plan with `[ ]` checkboxes and its questions; you approve the plan, then the stage follows it and ticks the boxes.
+- **Routing.** Earlier stages write lines like `- user-stories: skip — pure refactor` and the driver uses them to skip stages; you can override them at the Workflow Planning gate. One unit can be treated differently with `- functional-design@worker: skip`.
+- **Questions** are written to a file as `A) … B) … X) Other` with an `[Answer]:` tag; the TUI shows them one at a time as a panel and writes your picks back into the file.
+- **Gates.** `a` approves, `c` types the changes you want (the stage re-runs with your feedback), `Esc` cancels the run.
+- **Files.** Documents and state go in `aidlc-docs/` (`aidlc-state.md`, `audit.md` with every input and approval, and one folder per phase). Application code goes in the workspace root. During documentation stages the file-editing tools can only write inside `aidlc-docs/`, and `bash` is limited to read-only commands (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `find`, read-only `git`) with no pipes or redirects. Code Generation and Build and Test may write and run builds, so turn on the opt-in sandbox if you want those confined too.
+- **Headless.** `azli -p "<request>" --aidlc --auto-approve` runs the whole workflow with no one at the keyboard. The model answers its own questions and every gate is approved, and each auto decision is marked in `audit.md`.
+- **Your own stage prompts.** A file named `<stage-id>.md` (for example `requirements-analysis.md`) in `.apzur/aidlc/` or `~/.apzur/aidlc/` replaces that stage's prompt, and `<stage-id>.plan.md` replaces its planning prompt. The project folder wins. The routing instructions are kept either way. Repository files are trusted like `AGENTS.md`, so review them in repositories you do not control.
+
+Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md).
+
+---
 
 ---
 
@@ -323,6 +353,7 @@ cli-agent/
 ├── bin/azli.ts                # CLI entrypoint (TUI, headless -p, providers CLI)
 ├── src/
 │   ├── config/                 # branding.ts, limits.ts, settings.ts, credentials.ts, ignore.ts, paths.ts
+│   ├── aidlc/                  # stages.ts, state.ts, driver.ts, questions.ts, overrides.ts, audit.ts
 │   ├── core/                   # agent.ts, events.ts, headless.ts, prompt-builder.ts, types.ts
 │   ├── providers/              # openai-compat.ts, sse-parser.ts, presets.ts, registry.ts, ledger.ts, planner.ts, router.ts
 │   ├── tools/                  # read-file, write-file, edit-file, glob, grep, bash, memory-write, permissions, checkpoints, registry
@@ -340,7 +371,7 @@ bun test tests/unit/core.test.ts tests/unit/tui.test.ts
 ```
 
 ### Integration tests
-`bun run test:integration` runs the real `Agent` against a scripted local HTTP server that speaks the OpenAI streaming protocol (`tests/integration/harness.ts`), with real tools in a temp workspace. It covers multi-step edit flows, plan-mode refusal, truncated tool calls, 429 failover, the loop guard, subagent delegation, compaction probes (planted facts must reach the summarizer and survive), overflow recovery, orphaned tool-call repair and an edit-format matrix. No API keys or network are needed.
+`bun run test:integration` runs the real `Agent` against a scripted local HTTP server that speaks the OpenAI streaming protocol (`tests/integration/harness.ts`), with real tools in a temp workspace. It covers multi-step edit flows, plan-mode refusal, truncated tool calls, 429 failover, the loop guard, subagent delegation, compaction probes (planted facts must reach the summarizer and survive), overflow recovery, orphaned tool-call repair and an edit-format matrix, and the AI-DLC workflow end to end (interactive driver and headless `--aidlc`). No API keys or network are needed.
 
 ## Brand assets
 

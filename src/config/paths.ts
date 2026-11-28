@@ -117,6 +117,14 @@ export function getProjectProfilesDir(workspaceRoot: string): string {
   return join(getProjectDir(workspaceRoot), "agents");
 }
 
+export function getGlobalAidlcDir(): string {
+  return join(getAppHome(), "aidlc");
+}
+
+export function getProjectAidlcDir(workspaceRoot: string): string {
+  return join(getProjectDir(workspaceRoot), "aidlc");
+}
+
 export function getGlobalCommandsDir(): string {
   return join(getAppHome(), "commands");
 }

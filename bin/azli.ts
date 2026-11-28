@@ -37,6 +37,8 @@ Options:
   --max-steps <n>               Step budget for -p mode
   (-p reads the prompt from stdin when piped and no text is given)
   -v, --version                 Print version
+  --aidlc                       With -p: run the AI-DLC workflow on the prompt (needs --auto-approve)
+  --auto-approve                Answer AI-DLC questions and approve every gate automatically (logged in the audit)
   -h, --help                    Show help
 `);
 }
@@ -105,6 +107,8 @@ async function main(): Promise<void> {
   let permissionModeOverride: PermissionMode | undefined;
   const allowRules: string[] = [];
   let maxSteps: number | undefined;
+  let aidlc = false;
+  let autoApprove = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -137,6 +141,10 @@ async function main(): Promise<void> {
         process.exit(2);
       }
       permissionModeOverride = mode as PermissionMode;
+    } else if (arg === "--aidlc") {
+      aidlc = true;
+    } else if (arg === "--auto-approve") {
+      autoApprove = true;
     } else if (arg === "--allow" && argv[i + 1]) {
       allowRules.push(argv[++i]!);
     } else if (arg === "--max-steps" && argv[i + 1]) {
@@ -155,6 +163,15 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  if (aidlc && !prompt) {
+    console.error("--aidlc needs a prompt: pass -p \"<request>\".");
+    process.exit(2);
+  }
+  if (aidlc && !autoApprove) {
+    console.error("--aidlc in headless mode needs --auto-approve, because nobody can answer questions or approve gates.");
+    process.exit(2);
+  }
+
   if (prompt) {
     const code = await runHeadlessPrompt({
       workspaceRoot,
@@ -167,6 +184,8 @@ async function main(): Promise<void> {
       continueLast,
       allowRules,
       maxSteps,
+      aidlc,
+      autoApprove,
     });
     process.exit(code);
   }

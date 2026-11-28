@@ -30,6 +30,7 @@ export interface SlashHost {
   forkSession(): void;
   clearSession(): void;
   onAgentsMdCreated(): void;
+  startAidlc(request: string): void;
 }
 
 const MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
@@ -37,7 +38,7 @@ const MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
 export const HELP_TEXT = [
   "Shortcuts: Esc (cancel stream) · Shift+Tab (cycle mode) · Ctrl+P (/model) · Ctrl+O (toggle thinking/tool details) · PgUp/PgDn or Wheel (scroll; moves the list in / and @ popups) · Click (choose in panels, fill suggestions) · Alt+Enter (newline)",
   "Mentions: Type @ anywhere to fuzzy-search files & folders in your current directory and attach them directly to your prompt.",
-  "Commands: /model  /provider  /router  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /clear  /exit",
+  "Commands: /model  /provider  /router  /mode  /compact  /context  /tree  /fork  /resume  /rewind  /memory  /init  /agents  /aidlc  /clear  /exit",
 ].join("\n");
 
 async function runRouterCommand(rest: string[], host: SlashHost): Promise<void> {
@@ -230,6 +231,9 @@ export async function runSlashCommand(raw: string, host: SlashHost): Promise<boo
       say(`Subagent profiles (used by the task tool):\n${lines.join("\n")}\nCustom commands: ${custom}`);
       return false;
     }
+    case "/aidlc":
+      host.startAidlc(rest.join(" ").replace(/^resume$/i, "").trim());
+      return false;
     case "/help":
       say(HELP_TEXT);
       return false;

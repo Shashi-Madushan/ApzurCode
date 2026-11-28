@@ -29,6 +29,10 @@ export interface ToolExecutionContext {
   sharedMemory?: SharedMemory;
   /** Rendered checklist of this agent's todo_write state, kept across compactions. */
   todos?: { current: string };
+  /** Workspace-relative folders the file-editing tools may write in; absent means unrestricted. */
+  writeScope?: string[];
+  /** When true, bash may only run commands the read-only policy accepts (no pipes, redirects or writes). */
+  bashReadOnly?: boolean;
 }
 
 export interface SubAgentRequest {
