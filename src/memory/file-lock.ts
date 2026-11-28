@@ -49,47 +49,80 @@ function inspectLock(lockPath: string): Staleness {
   }
 }
 
+function tryAcquire(lockPath: string): "held" | "busy" | "retry" {
+  try {
+    // "wx" fails with EEXIST if the file is already there, so only one process can win.
+    const fd = openSync(lockPath, "wx");
+    try {
+      writeSync(fd, `${process.pid} ${Date.now()}`);
+    } finally {
+      closeSync(fd);
+    }
+    return "held";
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+
+  const seen = inspectLock(lockPath);
+  if (seen.state === "gone") return "retry";
+  if (seen.state === "live") return "busy";
+  // Rename is atomic, so one waiter wins. If what it moved is not the lock it inspected,
+  // a live process took a fresh lock in between: put that lock back.
+  const junk = `${lockPath}.stale-${randomBytes(4).toString("hex")}`;
+  try {
+    renameSync(lockPath, junk);
+    if (readFileSync(junk, "utf8") === seen.holder) {
+      unlinkSync(junk);
+    } else {
+      try {
+        linkSync(junk, lockPath);
+      } finally {
+        unlinkSync(junk);
+      }
+    }
+  } catch {
+    // another waiter broke it first
+  }
+  return "retry";
+}
+
 async function acquire(lockPath: string, timeoutMs: number): Promise<void> {
   mkdirSync(dirname(lockPath), { recursive: true });
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    try {
-      // "wx" fails with EEXIST if the file is already there, so only one process can win.
-      const fd = openSync(lockPath, "wx");
-      try {
-        writeSync(fd, `${process.pid} ${Date.now()}`);
-      } finally {
-        closeSync(fd);
-      }
-      return;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    const step = tryAcquire(lockPath);
+    if (step === "held") return;
+    if (step === "busy") {
+      if (Date.now() >= deadline) throw new LockTimeoutError(lockPath);
+      await sleep(POLL_MS);
     }
+  }
+}
 
-    const seen = inspectLock(lockPath);
-    if (seen.state === "gone") continue;
-    if (seen.state === "stale") {
-      // Rename is atomic, so one waiter wins. If what it moved is not the lock it inspected,
-      // a live process took a fresh lock in between: put that lock back.
-      const junk = `${lockPath}.stale-${randomBytes(4).toString("hex")}`;
-      try {
-        renameSync(lockPath, junk);
-        if (readFileSync(junk, "utf8") === seen.holder) {
-          unlinkSync(junk);
-        } else {
-          try {
-            linkSync(junk, lockPath);
-          } finally {
-            unlinkSync(junk);
-          }
-        }
-      } catch {
-        // another waiter broke it first
-      }
-      continue;
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function withFileLockSync<T>(filePath: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {
+  const lockPath = `${filePath}.lock`;
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  for (;;) {
+    const step = tryAcquire(lockPath);
+    if (step === "held") break;
+    if (step === "busy") {
+      if (Date.now() >= deadline) throw new LockTimeoutError(lockPath);
+      sleepSync(POLL_MS);
     }
-    if (Date.now() >= deadline) throw new LockTimeoutError(lockPath);
-    await sleep(POLL_MS);
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // already gone
+    }
   }
 }
 

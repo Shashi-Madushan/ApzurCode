@@ -1,42 +1,31 @@
-import { reportCorruptFile } from "../core/problems.ts";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { ensureDir, getCredentialsPath } from "./paths.ts";
+import { readJsonOr, updateJsonFile } from "./json-store.ts";
+import { existsSync } from "node:fs";
+import { getCredentialsPath } from "./paths.ts";
 
 type CredentialMap = Record<string, string | string[]>;
 
 export type CredentialSource = "env" | "saved" | "none";
 
+const CREDENTIAL_OPTS = { scope: "credentials", effect: "Saved API keys are not loaded; add them again.", mode: 0o600 };
+
 function readCredentials(): CredentialMap {
-  const path = getCredentialsPath();
-  if (!existsSync(path)) return {};
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as CredentialMap;
-  } catch (err) {
-    reportCorruptFile("credentials", path, err, "Saved API keys are not loaded; add them again.");
-    return {};
-  }
+  return readJsonOr<CredentialMap>(getCredentialsPath(), {}, CREDENTIAL_OPTS.scope, CREDENTIAL_OPTS.effect);
+}
+
+function changeCredentials(change: (current: CredentialMap) => CredentialMap): void {
+  updateJsonFile<CredentialMap>(getCredentialsPath(), change, { fallback: {}, ...CREDENTIAL_OPTS });
 }
 
 export function saveCredential(providerId: string, apiKey: string): void {
-  const path = getCredentialsPath();
-  ensureDir(dirname(path));
-  const current = readCredentials();
-  current[providerId] = apiKey.trim();
-  writeFileSync(path, JSON.stringify(current, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-  try {
-    chmodSync(path, 0o600);
-  } catch {
-    // Ignore on platforms that do not support POSIX chmod
-  }
+  changeCredentials((current) => ({ ...current, [providerId]: apiKey.trim() }));
 }
 
 export function deleteCredential(providerId: string): void {
-  const path = getCredentialsPath();
-  if (!existsSync(path)) return;
-  const current = readCredentials();
-  delete current[providerId];
-  writeFileSync(path, JSON.stringify(current, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  if (!existsSync(getCredentialsPath())) return;
+  changeCredentials((current) => {
+    const { [providerId]: _removed, ...rest } = current;
+    return rest;
+  });
 }
 
 function splitKeys(value: string): string[] {
@@ -47,15 +36,13 @@ function splitKeys(value: string): string[] {
 }
 
 export function addCredential(providerId: string, apiKey: string): void {
-  const path = getCredentialsPath();
-  ensureDir(dirname(path));
-  const current = readCredentials();
-  const existing = current[providerId];
-  const list = Array.isArray(existing) ? existing : existing ? [existing] : [];
   const key = apiKey.trim();
-  if (!key || list.includes(key)) return;
-  current[providerId] = [...list, key];
-  writeFileSync(path, JSON.stringify(current, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  if (!key) return;
+  changeCredentials((current) => {
+    const existing = current[providerId];
+    const list = Array.isArray(existing) ? existing : existing ? [existing] : [];
+    return list.includes(key) ? current : { ...current, [providerId]: [...list, key] };
+  });
 }
 
 export function resolveApiKeys(providerId: string, envVar?: string): string[] {

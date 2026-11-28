@@ -239,6 +239,7 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 - **Reviewer:** the `reviewer` agent reads `git diff` and reports problems. It can only run read-only commands. The main prompt asks the agent to call it when a change touches three or more files.
 - **Hooks (global settings only):** `preToolUse`, `postToolUse`, `userPromptSubmit` and `stop`. Exit code 2 blocks; stdout on exit 0 is shown to the model.
 - **Instructions:** `AGENTS.md` files are loaded from the git root down to the working directory, and a line `@file.md` imports a file from the same tree.
+- **Safe saves:** `credentials.json`, `providers.json` and the quota file (`router-state.json`) are written under a lock file, from what is on disk at that moment, and swapped in atomically. Two sessions can change different providers, favorites or keys at once without one overwriting the other. Credentials stay mode 0600.
 - **Problems:** settings, credentials and state files that cannot be read are reported as warnings (TUI and stderr) and logged to `~/.apzur/problems.log`. Corrupt credentials and provider files are moved aside as `*.corrupt-<time>` rather than overwritten.
 - **Usage:** every model call is appended to `~/.apzur/usage.jsonl` (session, agent, model, tokens).
 

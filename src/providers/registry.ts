@@ -1,4 +1,4 @@
-import { reportCorruptFile } from "../core/problems.ts";
+import { readJsonOr, saveMergedJson } from "../config/json-store.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -63,37 +63,41 @@ export class ProviderRegistry {
 
   constructor() {
     this.data = this.load();
+    this.baseline = structuredClone(this.data);
+  }
+
+  private baseline: ProvidersFile;
+
+  private static normalize(parsed: Partial<ProvidersFile>): ProvidersFile {
+    const defaults = createDefaultProvidersFile();
+    const saved = parsed.providers && parsed.providers.length > 0 ? parsed.providers : undefined;
+    return {
+      defaultPrimary: parsed.defaultPrimary ?? defaults.defaultPrimary,
+      defaultCompaction: parsed.defaultCompaction ?? defaults.defaultCompaction,
+      fallbackChain: parsed.fallbackChain ?? defaults.fallbackChain,
+      favorites: parsed.favorites ?? defaults.favorites,
+      providers: saved ? mergeCatalog(saved, new Set(parsed.knownBuiltins ?? [])) : defaults.providers,
+      pools: parsed.pools ?? {},
+      knownBuiltins: defaults.knownBuiltins,
+      cachedModels: parsed.cachedModels ?? {},
+    };
   }
 
   private load(): ProvidersFile {
-    const filePath = getProvidersConfigPath();
-    if (!existsSync(filePath)) {
-      return createDefaultProvidersFile();
-    }
-    try {
-      const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<ProvidersFile>;
-      const defaults = createDefaultProvidersFile();
-      const saved = parsed.providers && parsed.providers.length > 0 ? parsed.providers : undefined;
-      return {
-        defaultPrimary: parsed.defaultPrimary ?? defaults.defaultPrimary,
-        defaultCompaction: parsed.defaultCompaction ?? defaults.defaultCompaction,
-        fallbackChain: parsed.fallbackChain ?? defaults.fallbackChain,
-        favorites: parsed.favorites ?? defaults.favorites,
-        providers: saved ? mergeCatalog(saved, new Set(parsed.knownBuiltins ?? [])) : defaults.providers,
-        pools: parsed.pools ?? {},
-        knownBuiltins: defaults.knownBuiltins,
-        cachedModels: parsed.cachedModels ?? {},
-      };
-    } catch (err) {
-      reportCorruptFile("providers", filePath, err, "Default providers are used instead.");
-      return createDefaultProvidersFile();
-    }
+    const raw = readJsonOr<Partial<ProvidersFile> | null>(getProvidersConfigPath(), null, "providers", "Default providers are used instead.");
+    return raw ? ProviderRegistry.normalize(raw) : createDefaultProvidersFile();
   }
 
   save(): void {
     const filePath = getProvidersConfigPath();
-    ensureDir(dirname(filePath));
-    writeFileSync(filePath, JSON.stringify(this.data, null, 2) + "\n", "utf8");
+    this.data = saveMergedJson<ProvidersFile>(filePath, {
+      base: this.baseline,
+      mine: this.data,
+      normalize: (raw) => ProviderRegistry.normalize(raw),
+      scope: "providers",
+      effect: "Default providers are used instead.",
+    });
+    this.baseline = structuredClone(this.data);
   }
 
   getProviders(): ProviderConfig[] {
