@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createExitGuard } from "../../src/tui/exit-guard.ts";
 import { parseRawInput } from "../../src/tui/keyparser.ts";
 import { dockOverlay } from "../../src/tui/modals.ts";
 import { stripAnsi, visibleWidth, wrapLine } from "../../src/tui/screen.ts";
@@ -168,5 +169,27 @@ describe("custom commands in the slash popup", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("exit guard", () => {
+  test("the first press only arms, a second press inside the window exits", () => {
+    let t = 1000;
+    const guard = createExitGuard(3000, () => t);
+    expect(guard.press()).toBe("armed");
+    t += 1000;
+    expect(guard.press()).toBe("exit");
+  });
+
+  test("a second press after the window, or after another key, arms again", () => {
+    let t = 1000;
+    const guard = createExitGuard(3000, () => t);
+    guard.press();
+    t += 4000;
+    expect(guard.press()).toBe("armed");
+    guard.reset();
+    t += 100;
+    expect(guard.press()).toBe("armed");
+    expect(guard.press()).toBe("exit");
   });
 });

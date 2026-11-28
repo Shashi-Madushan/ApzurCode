@@ -3,6 +3,7 @@ import { loadAgentConfig } from "../config/settings.ts";
 import { Agent } from "../core/agent.ts";
 import { errorMessage, onProblem, recentProblems, reportProblem, type Problem } from "../core/problems.ts";
 import { getProblemLogPath } from "../config/paths.ts";
+import { createExitGuard } from "./exit-guard.ts";
 import { expandCustomCommand, loadCustomCommands } from "../core/custom-commands.ts";
 import { connectMcpServers, type McpClient } from "../mcp/client.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
@@ -173,6 +174,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     blocks.push({ kind: "system", text: `Warning [${p.scope}]: ${p.message}` });
     scheduleRender();
   };
+  const exitGuard = createExitGuard();
   const customCommands = loadCustomCommands(opts.workspaceRoot);
   const customCommandSpecs = Array.from(customCommands, ([name, template]) => ({ name: `/${name}`, description: template.split("\n")[0]!.slice(0, 80) }));
   for (const p of recentProblems()) showProblem(p);
@@ -584,9 +586,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
     // 6. Adaptive Footer Keybinding Bar (shortcuts only, zero duplication)
     const footerOptions = [
-      ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C: exit`,
-      ` Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C: exit`,
-      ` Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C exit`,
+      ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C twice: exit`,
+      ` Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C twice: exit`,
+      ` Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C^C exit`,
       ` Esc │ ⇧Tab │ ^P │ / │ ^C`,
     ];
     const footer = footerOptions.find((f) => visibleWidth(f) <= cols) ?? footerOptions[footerOptions.length - 1]!;
@@ -929,12 +931,16 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             cancelPendingPermissions();
             agent.abort();
             scheduleRender();
-          } else {
+          } else if (exitGuard.press() === "exit") {
             shutdown();
             return;
+          } else {
+            blocks.push({ kind: "system", text: "Press Ctrl+C again to exit." });
+            scheduleRender();
           }
           continue;
         }
+        exitGuard.reset();
 
         if (activeModal) {
           await handleModalKey(ev);
