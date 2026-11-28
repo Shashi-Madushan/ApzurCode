@@ -54,6 +54,11 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   let hadError = false;
   let textPrinted = false;
   let textBreak = false;
+  let midLine = false;
+  const endLine = () => {
+    if (midLine) process.stdout.write("\n");
+    midLine = false;
+  };
   let cachedTokens = 0;
   let totalTokens = 0;
   const toolLog: Array<{ name: string; ok: boolean; durationMs: number }> = [];
@@ -72,7 +77,9 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
         process.stdout.write(textBreak ? `\n${ev.text}` : ev.text);
         textBreak = false;
         textPrinted = true;
+        midLine = !ev.text.endsWith("\n");
       }
+      if (ev.type === "error" || ev.type === "warning" || ev.type === "info" || ev.type === "failover") endLine();
       if ((ev.type === "tool_call_start" || ev.type === "info" || ev.type === "warning") && textPrinted) textBreak = true;
       if (ev.type === "error") process.stderr.write(`Error: ${ev.message}\n`);
       if (ev.type === "warning") process.stderr.write(`Warning: ${ev.message}\n`);
@@ -145,7 +152,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
       ) + "\n"
     );
   } else if (params.outputFormat === "text") {
-    process.stdout.write("\n");
+    endLine();
   }
   if (result.aborted) return 130;
   return hadError ? 1 : 0;
