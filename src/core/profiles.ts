@@ -84,7 +84,7 @@ export const REVIEWER_PROFILE: AgentProfile = {
   description: "Read-only review of the current changes (git diff) for bugs, gaps and missing tests",
   systemPrompt: REVIEWER_PROMPT,
   tools: ["read_file", "glob", "grep", "list_dir", "bash"],
-  maxSteps: 15,
+  maxSteps: 30,
   projectContext: true,
 };
 

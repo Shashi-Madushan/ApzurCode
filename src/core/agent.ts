@@ -495,12 +495,14 @@ export class Agent {
     this.childTokens = 0;
     let stopHookRan = false;
     let verifyRounds = 0;
+    let guardHits = 0;
+    this.loopDetector.reset();
     this.editedThisTurn = false;
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
     try {
-      while (steps < maxSteps) {
+      while (maxSteps === 0 || steps < maxSteps) {
         if (tokenBudget > 0 && turnTokens + this.childTokens >= tokenBudget) {
           events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens + this.childTokens}/${tokenBudget}). Send another message to continue.` });
           break;
@@ -625,6 +627,7 @@ export class Agent {
         }
 
         const hasMutating = toolCalls.some((tc) => this.deps.tools.get(tc.name)?.mutating !== false);
+        let madeProgress = false;
 
         const runOneTool = async (tc: ToolCall) => {
           const start = Date.now();
@@ -710,7 +713,10 @@ export class Agent {
           );
 
           if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
-          if (result.ok && result.modifiedFile) this.editedThisTurn = true;
+          if (result.ok && result.modifiedFile) {
+            this.editedThisTurn = true;
+            madeProgress = true;
+          }
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -758,15 +764,25 @@ export class Agent {
             content: `[System Guard] You repeated the same failing tool call ${guardThreshold} times. Change your approach, inspect the error carefully, or ask the user for guidance.`,
           });
           identicalErrorStreak = 0;
+          guardHits++;
         }
 
         const loopNote = this.loopDetector.check();
-        if (loopNote) this.pendingNotes.push(`[System Guard] ${loopNote}`);
+        if (loopNote) {
+          this.pendingNotes.push(`[System Guard] ${loopNote}`);
+          guardHits++;
+        }
+        if (madeProgress) guardHits = 0;
+        const maxGuardHits = config.limits.agent.maxGuardHitsPerTurn;
+        if (maxGuardHits > 0 && guardHits >= maxGuardHits) {
+          events.emit({ type: "warning", message: `Stopped after ${steps} steps: the agent kept repeating calls that make no progress. Send a message to steer it.` });
+          break;
+        }
 
         this.drainSteering();
       }
 
-      if (!completedNaturally && !controller.signal.aborted && steps >= maxSteps) {
+      if (!completedNaturally && !controller.signal.aborted && maxSteps > 0 && steps >= maxSteps) {
         events.emit({
           type: "warning",
           message: `Reached maximum steps per turn (${maxSteps}). Send another message to continue.`,

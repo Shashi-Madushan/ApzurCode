@@ -79,7 +79,7 @@ describe("team roles and commands", () => {
     expect(loadProfiles(tmp()).get("reviewer")).toBe(REVIEWER_PROFILE);
     expect(REVIEWER_PROFILE.tools).not.toContain("write_file");
     expect(REVIEWER_PROFILE.tools).not.toContain("edit_file");
-    expect(REVIEWER_PROFILE.maxSteps).toBeLessThanOrEqual(20);
+    expect(REVIEWER_PROFILE.maxSteps).toBeLessThanOrEqual(30);
   });
 
   test("/commit and /pr ship as defaults and can be overridden by the project", () => {

@@ -41,7 +41,7 @@ Options:
   -m, --model <id>              Override model ID
   --permission-mode <mode>      plan | manual | accept-edits | auto
   --allow <rule>                Extra allow rule for -p mode, e.g. "bash(npm test*)" (repeatable)
-  --max-steps <n>               Step budget for -p mode
+  --max-steps <n>               Step limit for -p mode (default 200, 0 = no limit)
   (-p reads the prompt from stdin when piped and no text is given)
   -v, --version                 Print version
   --aidlc                       With -p: run the AI-DLC workflow on the prompt (needs --auto-approve)
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
       allowRules.push(argv[++i]!);
     } else if (arg === "--max-steps" && argv[i + 1]) {
       const n = Number(argv[++i]);
-      if (!Number.isInteger(n) || n <= 0) usageError(`Invalid --max-steps "${argv[i]}". Give a whole number above 0.`);
+      if (!Number.isInteger(n) || n < 0) usageError(`Invalid --max-steps "${argv[i]}". Give a whole number (0 means no limit).`);
       maxSteps = n;
     } else if (VALUE_OPTIONS.includes(arg)) {
       usageError(`Option ${arg} needs a value.`);

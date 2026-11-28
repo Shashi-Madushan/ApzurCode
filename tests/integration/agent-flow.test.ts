@@ -117,3 +117,45 @@ describe("turn token budget", () => {
     expect(world.eventLog).toContain("warning");
   });
 });
+
+describe("turn length", () => {
+  test("a long task is not cut off by a step limit by default", async () => {
+    world = createWorld({
+      script: (req) => {
+        const done = req.messages.filter((m) => m.role === "tool").length;
+        return done < 60 ? { toolCalls: [{ name: "glob", args: { pattern: `step-${done}-*` } }] } : { text: "all 60 steps done" };
+      },
+    });
+    const res = await world.agent.runTurn("long task");
+    expect(res.finalText).toBe("all 60 steps done");
+    expect(res.steps).toBe(61);
+  });
+
+  test("a model stuck repeating itself is stopped without a step limit", async () => {
+    world = createWorld({ script: () => ({ toolCalls: [{ name: "read_file", args: { path: "missing.txt" } }] }) });
+    const warnings: string[] = [];
+    world.events.subscribe((e) => {
+      if (e.type === "warning") warnings.push(e.message);
+    });
+    const res = await world.agent.runTurn("loop");
+    expect(res.steps).toBeLessThan(20);
+    expect(warnings.some((m) => m.includes("make no progress"))).toBe(true);
+  });
+});
+
+describe("repeat guard and real progress", () => {
+  test("an edit-then-test loop that keeps editing is not stopped", async () => {
+    world = createWorld({
+      script: (req) => {
+        const done = req.messages.filter((m) => m.role === "tool").length;
+        if (done >= 25) return { text: "tests pass now" };
+        const block = Math.floor(done / 5);
+        if (done % 5 !== 0) return { toolCalls: [{ name: "bash", args: { command: ["ls", "pwd", "ls -a", "pwd -P", "ls -l"][block]! } }] };
+        return { toolCalls: [{ name: "write_file", args: { path: `f${done}.txt`, content: String(done) } }] };
+      },
+      configure: (c) => (c.permissionMode = "auto"),
+    });
+    const res = await world.agent.runTurn("tdd");
+    expect(res.finalText).toBe("tests pass now");
+  });
+});

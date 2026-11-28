@@ -79,7 +79,7 @@ Not done:
 - **G16, packaging.** Skipped until G1 shows the agent works.
 - **`/worktrees clean`.** Not built. The worktree summary now gives the exact merge and discard commands instead.
 
-Behaviour changes to know about: the bash sandbox is now on by default where the OS tool exists; the step limit is 40 and a turn is capped at 1,000,000 tokens; the project cannot set `verify` or `sandbox`.
+Behaviour changes to know about: the bash sandbox is now on by default where the OS tool exists; the step limit is 40 and a turn is capped at 1,000,000 tokens (both later removed, see the fourth pass); the project cannot set `verify` or `sandbox`.
 
 ## Second pass: loop and commands
 
@@ -144,3 +144,13 @@ Four phases, each shippable on its own. Sizes: S under half a day, M about a day
 - No real-model run, no large-repo performance test, no TUI session beyond earlier pty checks.
 - G6 and G7 come from reading the code, not from reproducing a failure.
 - Severity ratings are my judgement.
+
+## Fourth pass: limits
+
+The 40-step limit cut long tasks off, and the 1,000,000-token turn budget was stricter still: every step resends the whole context, so at 50K tokens of context it stopped a turn after about 20 steps. Both are now off by default (0). What stops a runaway turn instead:
+
+- the loop guard: after 3 repeat warnings with no successful edit in between, the turn stops with a message (`maxGuardHitsPerTurn`);
+- Esc, at any time;
+- caps where nobody is watching: subagents 80 steps (was 20), the reviewer 30 (was 15), headless `-p` 200 unless `--max-steps` is given (`0` = no limit).
+
+All of these can be set in `~/.apzur/settings.json` under `limits.agent`.

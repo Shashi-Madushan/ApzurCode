@@ -5,8 +5,10 @@
  */
 export interface LimitsConfig {
   agent: {
-    /** Max LLM + tool steps in a single user turn */
+    /** Max LLM + tool steps in a single user turn; 0 means no limit */
     maxStepsPerTurn: number;
+    /** Repeat-guard warnings in one turn after which the turn stops; 0 disables */
+    maxGuardHitsPerTurn: number;
     /** Total tokens (prompt + completion, summed over steps) one user turn may spend; 0 disables */
     maxTokensPerTurn: number;
     /** Cap on output tokens requested per LLM turn */
@@ -138,12 +140,13 @@ export type PartialLimitsConfig = {
 
 export const DEFAULT_LIMITS: LimitsConfig = {
   agent: {
-    maxStepsPerTurn: 40,
-    maxTokensPerTurn: 1_000_000,
+    maxStepsPerTurn: 0,
+    maxGuardHitsPerTurn: 3,
+    maxTokensPerTurn: 0,
     maxOutputTokensPerTurn: 8192,
     identicalErrorGuardThreshold: 3,
     maxSubAgentDepth: 1,
-    subAgentMaxSteps: 20,
+    subAgentMaxSteps: 80,
     maxParallelSubAgents: 3,
     subAgentReportMaxChars: 12000,
   },

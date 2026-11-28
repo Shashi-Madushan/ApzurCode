@@ -233,7 +233,7 @@ Build progress and design notes are in [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGR
 
 ### Subagents, Sandbox, Hooks & Usage
 - **`task`:** delegates to a subagent. `isolation: "worktree"` runs it in its own git worktree on an `apzur/agent-*` branch (kept only if it changed files); `background: true` returns an id that `task_output` reads, waits on, or cancels.
-- **Loop guard:** repeated identical calls, or repeated failures on one file with changing arguments, add a corrective note to the next request. `limits.agent.maxTokensPerTurn` (default 1,000,000) caps a turn's spend; the step limit is 40.
+- **No step limit, with a loop guard:** a turn runs until the work is done, so long tasks are not cut off. Repeated identical calls, or repeated failures on one file, add a corrective note; after 3 such notes with no successful edit in between (`limits.agent.maxGuardHitsPerTurn`), the turn stops and waits for you. Esc stops a turn at any time. To set a cap, use `limits.agent.maxStepsPerTurn` or `limits.agent.maxTokensPerTurn` (0 means no limit, the default). Subagents stop at 80 steps (`subAgentMaxSteps`), the reviewer at 30, and `-p` runs at 200 unless you pass `--max-steps` (0 for no limit).
 - **Bash sandbox:** on by default where available. It confines bash writes to the workspace, `allowedDirs`, temp dirs and package-manager caches (`~/.bun`, `~/.npm`, `~/.cache`, `~/.cargo`, `~/Library/Caches`), using seatbelt on macOS and bubblewrap on Linux. It does not limit network access. Set `"sandbox": false` in `~/.apzur/settings.json` to turn it off; the project cannot change it. Skipped if the tool is missing.
 - **Automatic checks:** after a turn that edited files, the agent runs the project's checks and sends failures back to the model, at most twice. By default they are found from `package.json` (`check`, or `typecheck`, `lint` and `test`), `Cargo.toml` or `go.mod`. Set `"verify": ["bun run typecheck", "bun test"]` or `"verify": false` in `~/.apzur/settings.json`; the project cannot set it, because it runs commands. The checks run outside the bash sandbox.
 - **Reviewer:** the `reviewer` agent reads `git diff` and reports problems. It can only run read-only commands. The main prompt asks the agent to call it when a change touches three or more files.
@@ -339,7 +339,7 @@ All timeouts, token thresholds, file caps, retry delays, and TUI buffer limits l
     "deny": []
   },
   "limits": {
-    "agent": { "maxStepsPerTurn": 30, "maxOutputTokensPerTurn": 8192 },
+    "agent": { "maxStepsPerTurn": 0, "maxOutputTokensPerTurn": 8192 },
     "compaction": { "compactThresholdRatio": 0.75, "pruneThresholdRatio": 0.60 },
     "memory": { "maxMemoryLines": 200, "maxMemoryBytes": 25600 },
     "tools": { "readFileDefaultLines": 250, "bashDefaultTimeoutMs": 120000 },

@@ -13,6 +13,8 @@ import { expandCustomCommand, loadCustomCommands } from "./custom-commands.ts";
 import { EventBus } from "./events.ts";
 import type { PermissionMode, ProviderModelRef } from "./types.ts";
 
+const HEADLESS_DEFAULT_MAX_STEPS = 200;
+
 export interface HeadlessPromptOptions {
   workspaceRoot: string;
   prompt: string;
@@ -39,7 +41,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   const config = loadAgentConfig(params.workspaceRoot);
   config.permissionMode = params.permissionModeOverride ?? "accept-edits";
   if (params.allowRules) config.permissions.allow.push(...params.allowRules);
-  if (params.maxSteps) config.limits.agent.maxStepsPerTurn = params.maxSteps;
+  config.limits.agent.maxStepsPerTurn = params.maxSteps ?? (config.limits.agent.maxStepsPerTurn || HEADLESS_DEFAULT_MAX_STEPS);
 
   if (config.ignoredProjectSettings.length > 0) {
     process.stderr.write(`Warning: ignored project-level settings: ${config.ignoredProjectSettings.join(", ")}\n`);
