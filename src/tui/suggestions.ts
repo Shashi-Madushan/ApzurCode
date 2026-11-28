@@ -159,7 +159,8 @@ export function getSuggestionsForInput(
   cursorPos: number,
   cwd: string,
   index: WorkspacePathIndex,
-  limit = DEFAULT_LIMITS.tui.maxSuggestions
+  limit = DEFAULT_LIMITS.tui.maxSuggestions,
+  customCommands: SlashCommandSpec[] = []
 ): SuggestionItem[] {
   const beforeCursor = input.slice(0, cursorPos);
 
@@ -195,7 +196,8 @@ export function getSuggestionsForInput(
     const parts = beforeCursor.split(/\s+/);
     if (parts.length === 1) {
       const cmdQuery = parts[0]!;
-      return SLASH_COMMANDS.map((cmd) => ({ cmd, score: fuzzyScore(cmdQuery, cmd.name) }))
+      const extra = customCommands.filter((c) => !SLASH_COMMANDS.some((s) => s.name === c.name));
+      return [...SLASH_COMMANDS, ...extra].map((cmd) => ({ cmd, score: fuzzyScore(cmdQuery, cmd.name) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
         .map(({ cmd }) => ({

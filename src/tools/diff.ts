@@ -106,8 +106,9 @@ export function buildDiff(filePath: string, oldText: string, newText: string): s
     }
     const oldLen = slice.filter((o) => o.kind !== "+").length;
     const newLen = slice.filter((o) => o.kind !== "-").length;
-    const first = slice[0]!;
-    out.push(`@@ -${first.oldNo},${oldLen} +${first.newNo},${newLen} @@`);
+    const oldStart = (slice.find((o) => o.kind !== "+") ?? slice[0]!).oldNo;
+    const newStart = (slice.find((o) => o.kind !== "-") ?? slice[0]!).newNo;
+    out.push(`@@ -${oldStart},${oldLen} +${newStart},${newLen} @@`);
     for (const o of slice) {
       if (shown >= MAX_SHOWN_CHANGES && o.kind !== " ") {
         hidden++;

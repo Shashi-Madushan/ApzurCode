@@ -174,6 +174,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     scheduleRender();
   };
   const customCommands = loadCustomCommands(opts.workspaceRoot);
+  const customCommandSpecs = Array.from(customCommands, ([name, template]) => ({ name: `/${name}`, description: template.split("\n")[0]!.slice(0, 80) }));
   for (const p of recentProblems()) showProblem(p);
   const stopProblems = onProblem(showProblem);
   SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
@@ -207,7 +208,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   });
 
   const refreshSuggestions = () => {
-    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, config.limits.tui.maxSuggestions);
+    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, config.limits.tui.maxSuggestions, customCommandSpecs);
     if (suggestionIdx >= suggestions.length) suggestionIdx = Math.max(0, suggestions.length - 1);
   };
 

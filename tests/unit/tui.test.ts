@@ -153,3 +153,20 @@ describe("Modal Overlay Rendering", () => {
     expect(plain.join("\n")).toContain("[n] Deny");
   });
 });
+
+describe("custom commands in the slash popup", () => {
+  test("project and built-in commands are listed and filtered like the others", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "apzur-sug-"));
+    try {
+      const index = new WorkspacePathIndex();
+      const custom = [{ name: "/commit", description: "Commit the current work" }, { name: "/mode", description: "shadowed duplicate" }];
+      const found = getSuggestionsForInput("/com", 4, tmp, index, 8, custom).map((s) => s.label);
+      expect(found).toContain("/commit");
+      expect(found.filter((l) => l === "/mode")).toHaveLength(0);
+      const all = getSuggestionsForInput("/", 1, tmp, index, 100, custom).map((s) => s.label);
+      expect(all.filter((l) => l === "/mode")).toHaveLength(1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
