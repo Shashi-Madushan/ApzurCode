@@ -17,8 +17,15 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+const VALUE_OPTIONS = ["--output-format", "--session", "--provider", "-m", "--model", "--permission-mode", "--allow", "--max-steps"];
+
+function usageError(message: string): never {
+  console.error(message);
+  process.exit(2);
+}
+
 function printHelp(): void {
-  console.log(`${BRAND.displayName} v${BRAND.version} — Local-first multi-provider CLI coding agent
+  console.log(`${BRAND.displayName} v${BRAND.version} by ${BRAND.company} — Local-first multi-provider CLI coding agent
 
 Usage:
   ${BRAND.commandName} [options]
@@ -34,7 +41,7 @@ Options:
   -m, --model <id>              Override model ID
   --permission-mode <mode>      plan | manual | accept-edits | auto
   --allow <rule>                Extra allow rule for -p mode, e.g. "bash(npm test*)" (repeatable)
-  --max-steps <n>               Step budget for -p mode
+  --max-steps <n>               Step limit for -p mode (default 200, 0 = no limit)
   (-p reads the prompt from stdin when piped and no text is given)
   -v, --version                 Print version
   --aidlc                       With -p: run the AI-DLC workflow on the prompt (needs --auto-approve)
@@ -125,7 +132,8 @@ async function main(): Promise<void> {
       if (argv[i + 1] && !argv[i + 1]!.startsWith("--")) prompt = argv[++i];
     } else if (arg === "--output-format" && argv[i + 1]) {
       const val = argv[++i]!;
-      if (val === "text" || val === "json" || val === "stream-json") outputFormat = val;
+      if (val !== "text" && val !== "json" && val !== "stream-json") usageError(`Invalid --output-format "${val}". Use: text | json | stream-json`);
+      outputFormat = val;
     } else if (arg === "-c" || arg === "--continue") {
       continueLast = true;
     } else if (arg === "--session" && argv[i + 1]) {
@@ -149,7 +157,14 @@ async function main(): Promise<void> {
       allowRules.push(argv[++i]!);
     } else if (arg === "--max-steps" && argv[i + 1]) {
       const n = Number(argv[++i]);
-      if (Number.isInteger(n) && n > 0) maxSteps = n;
+      if (!Number.isInteger(n) || n < 0) usageError(`Invalid --max-steps "${argv[i]}". Give a whole number (0 means no limit).`);
+      maxSteps = n;
+    } else if (VALUE_OPTIONS.includes(arg)) {
+      usageError(`Option ${arg} needs a value.`);
+    } else if (arg.startsWith("-")) {
+      usageError(`Unknown option "${arg}". Run ${BRAND.commandName} --help to see the options.`);
+    } else {
+      usageError(`Unexpected argument "${arg}". To run a prompt, use: ${BRAND.commandName} -p "${arg}"`);
     }
   }
 

@@ -462,3 +462,41 @@ describe("aidlc construction", () => {
     expect(runs[1]).toContain("User feedback: fix the failing test");
   });
 });
+
+describe("aidlc runs after an earlier one", () => {
+  test("a new request after a finished run archives the old documents and starts fresh", async () => {
+    const first = makeHost();
+    expect((await runAidlc(first.host, "build a todo api")).completed).toBe(true);
+    const second = makeHost();
+    const res = await runAidlc(second.host, "add login");
+    expect(res.completed).toBe(true);
+    expect(loadState(root)!.request).toBe("add login");
+    expect(titles(second.prompts)[0]).toBe("Workspace Detection");
+    expect(second.said.join("\n")).toContain("moved to aidlc-docs-");
+  });
+
+  test("a new request while a run is open is refused with the way forward", async () => {
+    const first = makeHost({ runStage: async () => ({ aborted: true }) });
+    await runAidlc(first.host, "build a todo api");
+    const second = makeHost();
+    const res = await runAidlc(second.host, "add login");
+    expect(res.completed).toBe(false);
+    expect(second.prompts).toHaveLength(0);
+    expect(loadState(root)!.request).toBe("build a todo api");
+    expect(second.said.join("\n")).toContain("/aidlc resume");
+  });
+
+  test("resuming a finished run says so instead of running nothing", async () => {
+    await runAidlc(makeHost().host, "build a todo api");
+    const again = makeHost();
+    const res = await runAidlc(again.host);
+    expect(res.completed).toBe(false);
+    expect(again.said.join("\n")).toContain("already complete");
+  });
+
+  test("a stage stopped with Esc tells the user how to resume", async () => {
+    const { host, said } = makeHost({ runStage: async () => ({ aborted: true }) });
+    await runAidlc(host, "x");
+    expect(said.at(-1)).toContain("Type /aidlc resume to continue");
+  });
+});

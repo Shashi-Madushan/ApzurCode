@@ -79,7 +79,7 @@ describe("team roles and commands", () => {
     expect(loadProfiles(tmp()).get("reviewer")).toBe(REVIEWER_PROFILE);
     expect(REVIEWER_PROFILE.tools).not.toContain("write_file");
     expect(REVIEWER_PROFILE.tools).not.toContain("edit_file");
-    expect(REVIEWER_PROFILE.maxSteps).toBeLessThanOrEqual(20);
+    expect(REVIEWER_PROFILE.maxSteps).toBeLessThanOrEqual(30);
   });
 
   test("/commit and /pr ship as defaults and can be overridden by the project", () => {
@@ -90,6 +90,16 @@ describe("team roles and commands", () => {
     mkdirSync(join(d, ".apzur", "commands"), { recursive: true });
     writeFileSync(join(d, ".apzur", "commands", "commit.md"), "my own commit rules");
     expect(loadCustomCommands(d).get("commit")).toBe("my own commit rules");
+  });
+
+  test("command files with names no slash command can match are skipped", () => {
+    const d = tmp();
+    mkdirSync(join(d, ".apzur", "commands"), { recursive: true });
+    writeFileSync(join(d, ".apzur", "commands", "fix.tests.md"), "x");
+    writeFileSync(join(d, ".apzur", "commands", "fix-tests.md"), "y");
+    const cmds = loadCustomCommands(d);
+    expect(cmds.has("fix.tests")).toBe(false);
+    expect(cmds.get("fix-tests")).toBe("y");
   });
 
   test("sandbox allows package-manager caches that exist", () => {

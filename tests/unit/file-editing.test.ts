@@ -488,3 +488,20 @@ describe("clean deletion", () => {
     expect(get("a.txt")).toBe("a\n\nc\n");
   });
 });
+
+describe("diff hunk headers", () => {
+  const header = (a: string, b: string) => buildDiff("f.ts", a, b).split("\n").find((l) => l.startsWith("@@"));
+
+  test("a change on the first line starts at line 1 on both sides", () => {
+    expect(header("one\n", "two\n")).toBe("@@ -1,2 +1,2 @@");
+  });
+
+  test("a pure insertion and a pure deletion in the middle number correctly", () => {
+    expect(header("a\nb\nc\nd\ne\n", "a\nb\nX\nc\nd\ne\n")).toBe("@@ -1,4 +1,5 @@");
+    expect(header("a\nb\nc\nd\ne\n", "a\nb\nd\ne\n")).toBe("@@ -1,5 +1,4 @@");
+  });
+
+  test("an insertion before the first line starts at line 1", () => {
+    expect(header("a\nb\n", "X\na\nb\n")).toBe("@@ -1,2 +1,3 @@");
+  });
+});

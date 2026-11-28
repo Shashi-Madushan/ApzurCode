@@ -5,8 +5,10 @@
  */
 export interface LimitsConfig {
   agent: {
-    /** Max LLM + tool steps in a single user turn */
+    /** Max LLM + tool steps in a single user turn; 0 means no limit */
     maxStepsPerTurn: number;
+    /** Repeat-guard warnings in one turn after which the turn stops; 0 disables */
+    maxGuardHitsPerTurn: number;
     /** Total tokens (prompt + completion, summed over steps) one user turn may spend; 0 disables */
     maxTokensPerTurn: number;
     /** Cap on output tokens requested per LLM turn */
@@ -109,6 +111,8 @@ export interface LimitsConfig {
     failoverBudgetMs: number;
     /** Abort an attempt that produced no first byte within this time */
     firstByteTimeoutMs: number;
+    /** Abort an attempt whose stream sends nothing for this long after it started */
+    streamIdleTimeoutMs: number;
     /** Daily headroom fraction below which a cache break may rebalance off the pinned route */
     rebalanceHeadroom: number;
     /** Max route attempts per request */
@@ -136,12 +140,13 @@ export type PartialLimitsConfig = {
 
 export const DEFAULT_LIMITS: LimitsConfig = {
   agent: {
-    maxStepsPerTurn: 40,
-    maxTokensPerTurn: 1_000_000,
+    maxStepsPerTurn: 0,
+    maxGuardHitsPerTurn: 3,
+    maxTokensPerTurn: 0,
     maxOutputTokensPerTurn: 8192,
     identicalErrorGuardThreshold: 3,
     maxSubAgentDepth: 1,
-    subAgentMaxSteps: 20,
+    subAgentMaxSteps: 80,
     maxParallelSubAgents: 3,
     subAgentReportMaxChars: 12000,
   },
@@ -192,6 +197,7 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     modelDiscoveryTimeoutMs: 8000,
     failoverBudgetMs: 45_000,
     firstByteTimeoutMs: 60_000,
+    streamIdleTimeoutMs: 90_000,
     rebalanceHeadroom: 0.1,
     maxRouteAttempts: 12,
   },

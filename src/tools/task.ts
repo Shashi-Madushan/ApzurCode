@@ -94,6 +94,7 @@ export const taskOutputTool: ToolDefinition = {
       ]);
     }
     if (!entry.outcome) return { ok: true, output: `${id} ("${entry.description}") is still running.` };
+    tasks.delete(id);
     return format(entry.subagentType, entry.outcome);
   },
 };

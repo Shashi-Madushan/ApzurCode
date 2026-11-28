@@ -27,7 +27,6 @@ export function renderWordmark(brand: BrandConfig = BRAND): string[] {
   const letterTop: [number, number, number] = [196, 224, 255];
   const letterBottom: [number, number, number] = [74, 150, 250];
   const cursor: [number, number, number] = [125, 235, 248];
-  const cursorFrom = 10 + brand.wordmarkCaption.length + 1;
   const colorAt = (ch: string | undefined, y: number): [number, number, number] | null => {
     if (!ch || ch === " ") return null;
     const t = y / Math.max(1, grid.length - 1);
@@ -36,7 +35,8 @@ export function renderWordmark(brand: BrandConfig = BRAND): string[] {
 
   const [ar, ag, ab] = brand.accentRgb;
   const caption = brand.wordmarkCaption;
-  const captionStart = 10;
+  const captionStart = 1;
+  const cursorFrom = captionStart + caption.length + 1;
   const rows: string[] = [];
   for (let y = 0; y < grid.length; y += 2) {
     const lastRow = y + 2 >= grid.length;

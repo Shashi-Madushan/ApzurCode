@@ -3,6 +3,7 @@ import { loadAgentConfig } from "../config/settings.ts";
 import { Agent } from "../core/agent.ts";
 import { errorMessage, onProblem, recentProblems, reportProblem, type Problem } from "../core/problems.ts";
 import { getProblemLogPath } from "../config/paths.ts";
+import { createExitGuard } from "./exit-guard.ts";
 import { expandCustomCommand, loadCustomCommands } from "../core/custom-commands.ts";
 import { connectMcpServers, type McpClient } from "../mcp/client.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
@@ -34,6 +35,7 @@ import { runSlashCommand, type SlashHost } from "./slash-commands.ts";
 import { buildSuggestionPopup } from "./suggestion-popup.ts";
 import { runAidlc, type AidlcHost } from "../aidlc/driver.ts";
 import { applyAnswers, openQuestions } from "../aidlc/questions.ts";
+import { buildAgentsBox, createAgentsModal, handleAgentsKey, SubagentRoster } from "./agents-panel.ts";
 import { buildAidlcBox, createGateModal, createQuestionsModal, handleAidlcKey } from "./aidlc-panel.ts";
 import { existsSync as fileExists, readFileSync as readTextFile, writeFileSync as writeTextFile } from "node:fs";
 import { join as joinPath } from "node:path";
@@ -47,11 +49,14 @@ import {
 } from "./provider-modal.ts";
 import { padRightVisible, STYLE, TerminalScreen, truncateVisible, visibleWidth } from "./screen.ts";
 import {
+  BUILTIN_SLASH_NAMES,
   expandFileMentions,
   getSuggestionsForInput,
   WorkspacePathIndex,
   type SuggestionItem,
 } from "./suggestions.ts";
+
+const SAFE_WHILE_BUSY = new Set(["/help", "/context", "/memory", "/agents", "/mode", "/router", "/exit", "/quit"]);
 
 export interface TuiOptions {
   workspaceRoot: string;
@@ -123,10 +128,17 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
   const permissionQueue: Array<{ req: PermissionRequest; resolve: (ans: "once" | "session" | "deny") => void }> = [];
 
+  let coveredModal: ActiveModal | null = null;
   const showNextPermission = () => {
     if (activeModal && activeModal.kind === "permission") return;
     const next = permissionQueue.shift();
-    if (!next) return;
+    if (!next) {
+      if (coveredModal && !activeModal) activeModal = coveredModal;
+      coveredModal = null;
+      scheduleRender();
+      return;
+    }
+    if (activeModal) coveredModal = activeModal;
     activeModal = { kind: "permission", req: next.req, selectedIdx: 0, resolve: next.resolve };
     scheduleRender();
   };
@@ -141,6 +153,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       const queued = permissionQueue.shift()!;
       queued.resolve("deny");
     }
+    showNextPermission();
   };
 
   const permissions = new PermissionEngine(config, (req) => {
@@ -163,8 +176,10 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       scheduleRender();
     });
 
+  const runningAgents = new Map<string, Agent>();
+  const roster = new SubagentRoster();
   const makeAgent = (ref?: ProviderModelRef): Agent =>
-    new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, shared, askUser }, ref);
+    new Agent({ config, events, registry, router, tools, permissions, store, checkpoints, shared, askUser, running: runningAgents }, ref);
 
   let agent = makeAgent(initialRef);
   const subagentBlocks: SubagentTracker = new Map();
@@ -173,7 +188,13 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     blocks.push({ kind: "system", text: `Warning [${p.scope}]: ${p.message}` });
     scheduleRender();
   };
+  const exitGuard = createExitGuard();
   const customCommands = loadCustomCommands(opts.workspaceRoot);
+  const customCommandSpecs = Array.from(customCommands, ([name, template]) => ({ name: `/${name}`, description: template.split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 80) }));
+  const shadowed = customCommandSpecs.filter((c) => BUILTIN_SLASH_NAMES.has(c.name)).map((c) => c.name);
+  if (shadowed.length > 0) {
+    blocks.push({ kind: "system", text: `Command files ${shadowed.join(", ")} have the same name as built-in commands and are ignored. Rename them to use them.` });
+  }
   for (const p of recentProblems()) showProblem(p);
   const stopProblems = onProblem(showProblem);
   SessionStore.pruneOlderThan(opts.workspaceRoot, config.sessionRetentionDays);
@@ -195,6 +216,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   }
 
   events.subscribe((ev: AgentEvent) => {
+    roster.apply(ev);
     const effect = applyChatEvent(blocks, subagentBlocks, ev, config.limits.tui.toolStreamBufferChars);
     if (effect.streaming !== undefined) isStreaming = effect.streaming;
     if (ev.type === "turn_start") scrollOffset = 0;
@@ -207,7 +229,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   });
 
   const refreshSuggestions = () => {
-    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, config.limits.tui.maxSuggestions);
+    suggestions = getSuggestionsForInput(input, cursorPos, agent.getCwd(), pathIndex, config.limits.tui.maxSuggestions, customCommandSpecs);
     if (suggestionIdx >= suggestions.length) suggestionIdx = Math.max(0, suggestions.length - 1);
   };
 
@@ -379,6 +401,10 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     openModelPicker: () => openModelPicker(),
     openTreePicker,
     openSessionsManager,
+    openAgentsPanel: () => {
+      activeModal = createAgentsModal();
+      scheduleRender();
+    },
     openProvidersManager: (submode) => openProvidersManager(submode),
     router,
     forkSession: () => {
@@ -414,7 +440,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           new Promise<string | null>((resolve) => {
             const close = (reply: string | null, echo?: string) => {
               activeModal = null;
-              if (reply === null) blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
+              if (reply === null) blocks.push({ kind: "system", text: "AI-DLC run cancelled." });
               else blocks.push({ kind: "user", text: echo ?? reply });
               resolve(reply);
               scheduleRender();
@@ -555,10 +581,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
           ? ` AI-DLC — type your reply · Esc cancels the run `
           : ` Answer — type your reply and press Enter `
         : ` Prompt `;
+    const agentCounts = roster.counts();
+    const agentsActive = agentCounts.running + agentCounts.queued;
+    const fullTag = ` ⧉ ${agentCounts.running} subagent${agentCounts.running === 1 ? "" : "s"} running${agentCounts.queued ? ` · ${agentCounts.queued} queued` : ""} · /agents `;
+    const shortTag = ` ⧉ ${agentCounts.running}${agentCounts.queued ? `+${agentCounts.queued}` : ""} agents `;
     const composerTitle = truncateVisible(rawComposerTitle, Math.max(10, cols - 6));
-    const composerFill = Math.max(1, cols - visibleWidth(composerTitle) - 3);
+    const agentsTag = !agentsActive ? "" : [fullTag, shortTag].find((t) => visibleWidth(composerTitle) + visibleWidth(t) + 5 <= cols) ?? "";
+    const composerFill = Math.max(1, cols - visibleWidth(composerTitle) - visibleWidth(agentsTag) - 4);
     frame.push(
-      `${borderCol}╭─${STYLE.bold}${composerTitle}${STYLE.reset}${borderCol}${"─".repeat(composerFill)}╮${STYLE.reset}`
+      `${borderCol}╭─${STYLE.bold}${composerTitle}${STYLE.reset}${borderCol}${"─".repeat(composerFill)}${agentsTag ? `${STYLE.reset}${STYLE.magenta}${STYLE.bold}${agentsTag}${STYLE.reset}${borderCol}─` : "─"}╮${STYLE.reset}`
     );
 
     const cursorRowBase = frame.length + 1;
@@ -583,9 +614,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
     // 6. Adaptive Footer Keybinding Bar (shortcuts only, zero duplication)
     const footerOptions = [
-      ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C: exit`,
-      ` Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C: exit`,
-      ` Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C exit`,
+      ` Esc: cancel │ Shift+Tab: cycle mode │ Ctrl+P: switch model │ Ctrl+O: ${showDetails ? "hide" : "show"} details │ @: files │ /: commands │ Ctrl+C twice: exit`,
+      ` Esc: cancel │ Shift+Tab: mode │ Ctrl+P: model │ Ctrl+O: details │ @: files │ /: commands │ Ctrl+C twice: exit`,
+      ` Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C^C exit`,
       ` Esc │ ⇧Tab │ ^P │ / │ ^C`,
     ];
     const footer = footerOptions.find((f) => visibleWidth(f) <= cols) ?? footerOptions[footerOptions.length - 1]!;
@@ -605,6 +636,10 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       else if (activeModal.kind === "providers") box = renderProviderManagerModal(activeModal.state, registry, maxBody);
       else if (activeModal.kind === "sessions") box = buildSessionsBox(activeModal, maxBody, store.sessionId);
       else if (activeModal.kind === "aidlc") box = buildAidlcBox(activeModal, cols);
+      else if (activeModal.kind === "agents") {
+        const profiles = agent.getProfiles().filter((p) => p.name !== "main").map((p) => p.name);
+        box = buildAgentsBox(activeModal, roster, profiles, cols, maxBody);
+      }
       if (box) {
         lastPanel = { box, geom: panelGeometry(box, dockEnd, maxBody) };
         finalFrame = dockOverlay(frame, cols, dockEnd, maxBody, box);
@@ -615,11 +650,12 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
   };
 
   // Spinner timer
+  let agentsTick = 0;
   const spinnerTimer = setInterval(() => {
     if (isStreaming) {
       spinnerIdx = (spinnerIdx + 1) % SPINNER_FRAMES.length;
       scheduleRender();
-    }
+    } else if (activeModal?.kind === "agents" && ++agentsTick % 11 === 0) scheduleRender();
   }, 90);
 
   return new Promise<void>((resolveExit) => {
@@ -653,6 +689,17 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
     const handleModalKey = async (ev: KeyEvent) => {
       if (!activeModal) return;
 
+      if (activeModal.kind === "agents") {
+        const closed = handleAgentsKey(activeModal, ev, roster, (id) => {
+          if (runningAgents.has(id)) {
+            runningAgents.get(id)!.abort();
+            blocks.push({ kind: "system", text: `Stopping ${runningAgents.get(id)!.name}.` });
+          }
+        });
+        if (closed) activeModal = null;
+        scheduleRender();
+        return;
+      }
       if (activeModal.kind === "aidlc") {
         if (handleAidlcKey(activeModal, ev) === "closed") activeModal = null;
         scheduleRender();
@@ -837,7 +884,15 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      if (isStreaming) {
+      const slashName = raw.startsWith("/") ? raw.split(/\s+/)[0]! : "";
+      const isBuiltin = BUILTIN_SLASH_NAMES.has(slashName);
+      if ((isStreaming || aidlcRunning) && slashName && !(isBuiltin && SAFE_WHILE_BUSY.has(slashName))) {
+        blocks.push({ kind: "system", text: `${slashName} has to wait until the current ${aidlcRunning ? "AI-DLC run" : "turn"} ends. Press Esc to cancel it.` });
+        scheduleRender();
+        return;
+      }
+
+      if (isStreaming && !slashName) {
         agent.queueSteering(raw);
         blocks.push({ kind: "user", text: `[steering] ${raw}` });
         scheduleRender();
@@ -850,8 +905,8 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         return;
       }
 
-      const customPrompt = raw.startsWith("/") ? expandCustomCommand(raw, customCommands) : null;
-      if (customPrompt === null && raw.startsWith("/")) {
+      const customPrompt = slashName && !isBuiltin ? expandCustomCommand(raw, customCommands) : null;
+      if (customPrompt === null && slashName) {
         const shouldExit = await handleSlashCommand(raw);
         if (shouldExit) {
           shutdown();
@@ -899,6 +954,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
         } else if (activeModal.kind === "sessions" && !activeModal.confirmDelete) {
           if (activeModal.selectedIdx === hit.index) await handleModalKey({ type: "enter" });
           else activeModal.selectedIdx = hit.index;
+        } else if (activeModal.kind === "agents" && !activeModal.viewId) {
+          if (activeModal.selectedIdx === hit.index) await handleModalKey({ type: "enter" });
+          else activeModal.selectedIdx = hit.index;
         } else if (activeModal.kind === "providers" && !activeModal.state.submode) {
           if (activeModal.state.tab === "providers") activeModal.state.selectedIdx = hit.index;
           else activeModal.state.fallbackIdx = hit.index;
@@ -928,12 +986,16 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             cancelPendingPermissions();
             agent.abort();
             scheduleRender();
-          } else {
+          } else if (exitGuard.press() === "exit") {
             shutdown();
             return;
+          } else {
+            blocks.push({ kind: "system", text: "Press Ctrl+C again to exit." });
+            scheduleRender();
           }
           continue;
         }
+        exitGuard.reset();
 
         if (activeModal) {
           await handleModalKey(ev);
@@ -950,7 +1012,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
             pendingAnswer = null;
             cancelAidlcAsk();
             cancelAidlcAsk = null;
-            blocks.push({ kind: "system", text: "AI-DLC run cancelled. Type /aidlc resume to continue." });
+            blocks.push({ kind: "system", text: "AI-DLC run cancelled." });
           }
           scheduleRender();
           continue;

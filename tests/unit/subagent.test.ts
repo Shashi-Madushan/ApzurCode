@@ -119,4 +119,56 @@ describe("SubAgent", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("a queued or running subagent can be stopped alone, and aborting the main agent stops the rest", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "azcode-stop-"));
+    process.env.APZUR_HOME = join(tmp, ".home");
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("Aborted", "AbortError")));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }) as typeof fetch;
+
+    try {
+      const config = createDefaultConfig(tmp);
+      config.limits.agent.maxParallelSubAgents = 1;
+      const events = new EventBus();
+      const seen: AgentEvent[] = [];
+      events.subscribe((e) => seen.push(e));
+      const registry = new ProviderRegistry();
+      registry.addOrUpdateProvider({ id: "mock", name: "Mock", type: "openai-compatible", baseUrl: "http://mock.local/ok", apiKeyRequired: false, enabled: true });
+      registry.setFallbackChain([{ providerId: "mock", modelId: "m1" }]);
+      const store = new SessionStore(tmp);
+      const main = new Agent(
+        { config, events, registry, router: new ModelRouter(registry, events), tools: new ToolRegistry(), permissions: new PermissionEngine(config), store, checkpoints: new CheckpointManager(store.sessionId) },
+        { providerId: "mock", modelId: "m1" }
+      );
+
+      const first = main.spawn("explore", { description: "first" });
+      const second = main.spawn("explore", { description: "second" });
+      const firstRun = first.run("a");
+      const secondRun = second.run("b");
+      for (let i = 0; i < 50 && first.status !== "running"; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(first.status).toBe("running");
+
+      expect(main.stopSubagent(second.id)).toBe(true);
+      const secondRes = await secondRun;
+      expect(secondRes.aborted).toBe(true);
+      expect(seen.find((e) => e.type === "subagent_end" && e.id === second.id)).toMatchObject({ aborted: true });
+      expect(first.status).toBe("running");
+
+      main.abort();
+      expect((await firstRun).aborted).toBe(true);
+      expect(main.stopSubagent(first.id)).toBe(false);
+      expect(main.stopSubagent("agent_unknown")).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.APZUR_HOME;
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

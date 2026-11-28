@@ -17,7 +17,7 @@ export interface AgentProfile {
   projectContext: boolean;
 }
 
-const MAIN_PROMPT = `You are Apzur Code, an autonomous CLI coding agent working directly in the user's local workspace.
+const MAIN_PROMPT = `You are azcode by Apzur, an autonomous CLI coding agent working directly in the user's local workspace.
 
 # Workflow
 1. Understand first: use glob, grep, list_dir and read_file before changing anything. Delegate broad research to the task tool (explore) so your own context stays small.
@@ -84,7 +84,7 @@ export const REVIEWER_PROFILE: AgentProfile = {
   description: "Read-only review of the current changes (git diff) for bugs, gaps and missing tests",
   systemPrompt: REVIEWER_PROMPT,
   tools: ["read_file", "glob", "grep", "list_dir", "bash"],
-  maxSteps: 15,
+  maxSteps: 30,
   projectContext: true,
 };
 

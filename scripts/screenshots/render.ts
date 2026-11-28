@@ -194,6 +194,6 @@ if (import.meta.main) {
     const [keepRows, keepCols] = crop.split("x").map(Number) as [number, number];
     grid = grid.slice(0, keepRows).map((row) => row.slice(0, keepCols));
   }
-  writeFileSync(output!, toSvg(grid, title ?? "Apzur Code"));
+  writeFileSync(output!, toSvg(grid, title ?? "azcode"));
   console.log(`wrote ${output}`);
 }

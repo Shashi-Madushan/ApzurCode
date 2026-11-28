@@ -14,6 +14,10 @@ export function loadCustomCommands(workspaceRoot: string): Map<string, string> {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir)) {
       if (!file.endsWith(".md")) continue;
+      if (!/^[\w-]+\.md$/.test(file)) {
+        reportProblem("commands", `Command file ${join(dir, file)} was skipped: use only letters, digits, - and _ in the name`);
+        continue;
+      }
       try {
         commands.set(file.replace(/\.md$/, ""), readFileSync(join(dir, file), "utf8").trim());
       } catch (err) {

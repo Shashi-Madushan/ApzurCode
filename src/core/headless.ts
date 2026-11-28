@@ -9,8 +9,11 @@ import { PermissionEngine } from "../tools/permissions.ts";
 import { ToolRegistry } from "../tools/registry.ts";
 import { runAidlc, type AidlcResult, type AskInfo } from "../aidlc/driver.ts";
 import { Agent } from "./agent.ts";
+import { expandCustomCommand, loadCustomCommands } from "./custom-commands.ts";
 import { EventBus } from "./events.ts";
 import type { PermissionMode, ProviderModelRef } from "./types.ts";
+
+const HEADLESS_DEFAULT_MAX_STEPS = 200;
 
 export interface HeadlessPromptOptions {
   workspaceRoot: string;
@@ -38,7 +41,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   const config = loadAgentConfig(params.workspaceRoot);
   config.permissionMode = params.permissionModeOverride ?? "accept-edits";
   if (params.allowRules) config.permissions.allow.push(...params.allowRules);
-  if (params.maxSteps) config.limits.agent.maxStepsPerTurn = params.maxSteps;
+  config.limits.agent.maxStepsPerTurn = params.maxSteps ?? (config.limits.agent.maxStepsPerTurn || HEADLESS_DEFAULT_MAX_STEPS);
 
   if (config.ignoredProjectSettings.length > 0) {
     process.stderr.write(`Warning: ignored project-level settings: ${config.ignoredProjectSettings.join(", ")}\n`);
@@ -49,6 +52,13 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
 
   const events = new EventBus();
   let hadError = false;
+  let textPrinted = false;
+  let textBreak = false;
+  let midLine = false;
+  const endLine = () => {
+    if (midLine) process.stdout.write("\n");
+    midLine = false;
+  };
   let cachedTokens = 0;
   let totalTokens = 0;
   const toolLog: Array<{ name: string; ok: boolean; durationMs: number }> = [];
@@ -63,9 +73,18 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
     if (params.outputFormat === "stream-json") {
       process.stdout.write(JSON.stringify(ev) + "\n");
     } else if (params.outputFormat === "text") {
-      if (ev.type === "text_delta") process.stdout.write(ev.text);
+      if (ev.type === "text_delta") {
+        process.stdout.write(textBreak ? `\n${ev.text}` : ev.text);
+        textBreak = false;
+        textPrinted = true;
+        midLine = !ev.text.endsWith("\n");
+      }
+      if (ev.type === "error" || ev.type === "warning" || ev.type === "info" || ev.type === "failover") endLine();
+      if ((ev.type === "tool_call_start" || ev.type === "info" || ev.type === "warning") && textPrinted) textBreak = true;
       if (ev.type === "error") process.stderr.write(`Error: ${ev.message}\n`);
       if (ev.type === "warning") process.stderr.write(`Warning: ${ev.message}\n`);
+      if (ev.type === "info") process.stderr.write(`${ev.message}\n`);
+      if (ev.type === "failover") process.stderr.write(`Switched from ${ev.from} to ${ev.to} (${ev.reason})\n`);
     }
   });
 
@@ -113,7 +132,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
       if (!aidlcOutcome.completed) hadError = true;
       result = { finalText: aidlcOutcome.completed ? "AI-DLC complete" : `AI-DLC stopped at ${aidlcOutcome.stoppedAt ?? "start"}`, steps: 0, aborted: false };
     } else {
-      result = await agent.runTurn(params.prompt);
+      result = await agent.runTurn(expandCustomCommand(params.prompt, loadCustomCommands(params.workspaceRoot)) ?? params.prompt);
     }
   } catch (err) {
     hadError = true;
@@ -133,7 +152,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
       ) + "\n"
     );
   } else if (params.outputFormat === "text") {
-    process.stdout.write("\n");
+    endLine();
   }
   if (result.aborted) return 130;
   return hadError ? 1 : 0;

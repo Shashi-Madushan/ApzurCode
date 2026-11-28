@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createExitGuard } from "../../src/tui/exit-guard.ts";
 import { parseRawInput } from "../../src/tui/keyparser.ts";
 import { dockOverlay } from "../../src/tui/modals.ts";
 import { stripAnsi, visibleWidth, wrapLine } from "../../src/tui/screen.ts";
@@ -151,5 +152,47 @@ describe("Modal Overlay Rendering", () => {
     expect(plain[dockEnd]).toBe("conversation 20");
     expect(plain[0]).toBe("conversation 0");
     expect(plain.join("\n")).toContain("[n] Deny");
+  });
+});
+
+describe("custom commands in the slash popup", () => {
+  test("project and built-in commands are listed and filtered like the others", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "apzur-sug-"));
+    try {
+      const index = new WorkspacePathIndex();
+      const custom = [{ name: "/commit", description: "Commit the current work" }, { name: "/mode", description: "shadowed duplicate" }];
+      const found = getSuggestionsForInput("/com", 4, tmp, index, 8, custom).map((s) => s.label);
+      expect(found).toContain("/commit");
+      expect(found.filter((l) => l === "/mode")).toHaveLength(0);
+      const all = getSuggestionsForInput("/", 1, tmp, index, 100, custom).map((s) => s.label);
+      expect(all.filter((l) => l === "/mode")).toHaveLength(1);
+      const aliased = getSuggestionsForInput("/", 1, tmp, index, 100, [{ name: "/sessions", description: "x" }]).map((s) => s.label);
+      expect(aliased).not.toContain("/sessions");
+      expect(aliased).toContain("/router");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("exit guard", () => {
+  test("the first press only arms, a second press inside the window exits", () => {
+    let t = 1000;
+    const guard = createExitGuard(3000, () => t);
+    expect(guard.press()).toBe("armed");
+    t += 1000;
+    expect(guard.press()).toBe("exit");
+  });
+
+  test("a second press after the window, or after another key, arms again", () => {
+    let t = 1000;
+    const guard = createExitGuard(3000, () => t);
+    guard.press();
+    t += 4000;
+    expect(guard.press()).toBe("armed");
+    guard.reset();
+    t += 100;
+    expect(guard.press()).toBe("armed");
+    expect(guard.press()).toBe("exit");
   });
 });

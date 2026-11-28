@@ -16,7 +16,7 @@ def session(cols, rows, steps, extra=()):
     if pid == 0:
         os.chdir(workspace)
         env = dict(os.environ, APZUR_HOME=os.path.join(WORK, "home"), TERM="xterm-256color", COLORTERM="truecolor")
-        os.execvpe("bun", ["bun", os.path.join(ROOT, "bin/azli.ts"), "--provider", "demo", "-m", "demo-model", *extra], env)
+        os.execvpe("bun", ["bun", os.path.join(ROOT, "bin/azcode.ts"), "--provider", "demo", "-m", "demo-model", *extra], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     buf = bytearray()
 
@@ -117,6 +117,21 @@ try:
             ("shot", "aidlc-gate", 0.1),
         ],
         extra=("--permission-mode", "accept-edits"),
+    )
+    session(
+        120,
+        34,
+        [
+            ("type", "check the api module in parallel\r", 3.5),
+            ("shot", "agents-running", 0.1),
+            ("type", "/agents\r", 0.6),
+            ("type", "\x1b[B", 0.3),
+            ("type", "x", 1.0),
+            ("shot", "agents-panel", 0.1),
+            ("type", "\x1b[A", 0.3),
+            ("type", "\r", 0.6),
+            ("shot", "agents-detail", 0.1),
+        ],
     )
     session(70, 28, [("shot", "narrow", 0.2)])
 finally:

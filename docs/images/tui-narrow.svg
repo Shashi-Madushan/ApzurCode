@@ -1,18 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="624" height="562" viewBox="0 0 624 562" role="img" aria-label="azli — narrow terminal">
+<svg xmlns="http://www.w3.org/2000/svg" width="624" height="562" viewBox="0 0 624 562" role="img" aria-label="azcode — narrow terminal">
 <rect width="624" height="562" rx="10" fill="#0f1218" stroke="#2a3140"/>
 <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
-<text x="312" y="24" fill="#6b7686" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" text-anchor="middle">azli — narrow terminal</text>
+<text x="312" y="24" fill="#6b7686" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" text-anchor="middle">azcode — narrow terminal</text>
 <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14">
-<text x="26.4" y="53" fill="rgb(56,158,250)" textLength="134.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">Apzur Code 0.2.0</text>
-<text x="169.2" y="53" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="186.0" y="53" fill="rgb(229,231,235)" textLength="126.0" lengthAdjust="spacing" xml:space="preserve">demo/demo-model</text>
-<text x="320.4" y="53" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="337.2" y="53" fill="rgb(52,211,153)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">●</text>
-<text x="354.0" y="53" fill="rgb(210,218,228)" textLength="100.8" lengthAdjust="spacing" xml:space="preserve">Accept Edits</text>
+<text x="26.4" y="53" fill="rgb(56,158,250)" textLength="100.8" lengthAdjust="spacing" font-weight="700" xml:space="preserve">azcode 0.2.0</text>
+<text x="135.6" y="53" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="152.4" y="53" fill="rgb(229,231,235)" textLength="126.0" lengthAdjust="spacing" xml:space="preserve">demo/demo-model</text>
+<text x="286.8" y="53" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
+<text x="303.6" y="53" fill="rgb(52,211,153)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">●</text>
+<text x="320.4" y="53" fill="rgb(210,218,228)" textLength="100.8" lengthAdjust="spacing" xml:space="preserve">Accept Edits</text>
 <text x="26.4" y="71" fill="rgb(156,163,175)" textLength="252.0" lengthAdjust="spacing" xml:space="preserve">/private/tmp/apzur-demo/my-app</text>
 <text x="286.8" y="71" fill="rgb(167,139,250)" textLength="50.4" lengthAdjust="spacing" xml:space="preserve">(main)</text>
 <text x="345.6" y="71" fill="rgb(65,72,84)" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
-<text x="362.4" y="71" fill="rgb(156,163,175)" textLength="168.0" lengthAdjust="spacing" xml:space="preserve">Ctx 2.9K/128.0K (3%)</text>
+<text x="362.4" y="71" fill="rgb(156,163,175)" textLength="168.0" lengthAdjust="spacing" xml:space="preserve">Ctx 3.1K/128.0K (3%)</text>
 <text x="18.0" y="107" fill="#d6deeb" textLength="495.6" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Type a task, use @ to mention files/folders in your current</text>
 <text x="18.0" y="125" fill="#d6deeb" textLength="243.6" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">directory, or / for commands.</text>
 <text x="18.0" y="485" fill="#56b6c2" textLength="16.8" lengthAdjust="spacing" xml:space="preserve">╭─</text>
@@ -22,5 +22,5 @@
 <text x="34.8" y="503" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" font-weight="700" xml:space="preserve">❯</text>
 <text x="597.6" y="503" fill="#56b6c2" textLength="8.4" lengthAdjust="spacing" xml:space="preserve">│</text>
 <text x="18.0" y="521" fill="#56b6c2" textLength="588.0" lengthAdjust="spacing" xml:space="preserve">╰────────────────────────────────────────────────────────────────────╯</text>
-<text x="26.4" y="539" fill="#d6deeb" textLength="554.4" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C exit</text>
+<text x="26.4" y="539" fill="#d6deeb" textLength="571.2" lengthAdjust="spacing" opacity="0.6" xml:space="preserve">Esc cancel │ ⇧Tab mode │ ^P model │ @ files │ / commands │ ^C^C exit</text>
 </g></svg>

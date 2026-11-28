@@ -25,6 +25,7 @@ export interface ScriptedReply {
   toolCalls?: Array<{ name: string; args: Record<string, unknown> | string }>;
   finish?: string;
   usage?: { prompt: number; completion: number };
+  delayMs?: number;
 }
 
 export type Script = (req: RecordedRequest, index: number) => ScriptedReply | { status: number; body?: unknown };
@@ -70,6 +71,7 @@ export function startFakeProvider(script: Script): FakeProvider {
           headers: { "Content-Type": "application/json", "Retry-After": "60" },
         });
       }
+      if (reply.delayMs) await Bun.sleep(reply.delayMs);
       return new Response(
         new ReadableStream<Uint8Array>({
           start(c) {

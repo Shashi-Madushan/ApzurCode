@@ -1,4 +1,4 @@
-# Azli agent audit: does it work like an engineering team?
+# azcode agent audit: does it work like an engineering team?
 
 Audited on branch `fix/file-editing` at `c76e8f2` (28 Nov 2026).
 
@@ -6,11 +6,11 @@ Audited on branch `fix/file-editing` at `c76e8f2` (28 Nov 2026).
 
 ## Verdict
 
-Azli is a strong **single engineer with good safety habits**. It is not yet a **team**. The pieces for a team exist (subagents, worktrees, shared memory, the AI-DLC workflow), but nothing makes the agent plan, review and verify its own work unless the model chooses to. The biggest risks are not features: they are that the work has never been run against a real model, and that most of it is not merged.
+azcode is a strong **single engineer with good safety habits**. It is not yet a **team**. The pieces for a team exist (subagents, worktrees, shared memory, the AI-DLC workflow), but nothing makes the agent plan, review and verify its own work unless the model chooses to. The biggest risks are not features: they are that the work has never been run against a real model, and that most of it is not merged.
 
 ## How it works
 
-1. `bin/azli.ts` starts the TUI or headless mode. Both build one `Agent`.
+1. `bin/azcode.ts` starts the TUI or headless mode. Both build one `Agent`.
 2. `Agent.runTurn` loops: rebuild messages from the session tree, prune at 60 percent, compact at 75 percent, stream through the router (retry, failover, overflow recovery), run tool calls, repeat until the model stops calling tools or hits 25 steps.
 3. Subagents are the same `Agent` with a profile (`explore`, `general`, or your own in `.apzur/agents`). They run in memory, share a task board, and can work in a git worktree.
 4. `/aidlc` is a separate driver that runs one turn per stage and enforces the process in code.
@@ -79,7 +79,31 @@ Not done:
 - **G16, packaging.** Skipped until G1 shows the agent works.
 - **`/worktrees clean`.** Not built. The worktree summary now gives the exact merge and discard commands instead.
 
-Behaviour changes to know about: the bash sandbox is now on by default where the OS tool exists; the step limit is 40 and a turn is capped at 1,000,000 tokens; the project cannot set `verify` or `sandbox`.
+Behaviour changes to know about: the bash sandbox is now on by default where the OS tool exists; the step limit is 40 and a turn is capped at 1,000,000 tokens (both later removed, see the fourth pass); the project cannot set `verify` or `sandbox`.
+
+## Second pass: loop and commands
+
+Checked the turn loop (steps, steering, stop hook, verify, subagents) and every way to run a command (TUI built-ins, prompt commands from `.apzur/commands`, headless `-p`, CLI flags). Fixed:
+
+- `/rewind` with no id rewound only the final reply of the last turn, which never has edits, so it restored nothing. It now undoes every step of the last turn and says when there was nothing to undo.
+- A command file named like a built-in (`help.md`, `clear.md`) silently replaced the built-in, while the popup still showed the built-in. Built-ins now win and the TUI names the ignored files. Files whose names no command can match (`fix.tests.md`) are reported and skipped.
+- A slash command typed while a turn or `/aidlc` ran was sent to the model as steering text. Commands that change the session now wait with a message; `/help`, `/context`, `/memory`, `/agents`, `/mode`, `/router` and `/exit` still run.
+- Calling the read-only reviewer, or a subagent in its own worktree, made the main tree count as edited and ran the checks for nothing.
+- `azcode -p "/commit"` sent the literal text; prompt commands now expand in headless mode too.
+- Unknown CLI options, a stray argument, a missing option value, a bad `--output-format` or `--max-steps` were ignored; they now stop with a message.
+- `/mode bogus` cycled the mode; it now lists the valid modes.
+- `/help` was a hand-kept list missing `/providers`, `/router`, `/help` and the prompt commands. It is now built from the same list as the `/` popup. `/router` is in the popup, and the duplicate `/sessions` row is folded into `/resume` (both still work).
+
+- `/provider` and `/providers` were two commands (one ignored its arguments) that opened the same panel. They are now one command, `/providers`, with `add`, `list`, `test` and `remove`; `/provider` still works.
+
+Left as is: `/rewind` restores files but not the conversation.
+
+## Third pass: routing, AI-DLC and the normal flow
+
+- **Routing:** only the first byte had a timeout. A provider that sent one chunk and then went quiet (common on free tiers) hung the turn until Esc. A stream that sends nothing for 90 s (`router.streamIdleTimeoutMs`) is now dropped and the request fails over, with the partial reply reset.
+- **AI-DLC:** `/aidlc <new request>` was ignored whenever `aidlc-docs/aidlc-state.md` existed. After a finished run it printed "complete" again and did nothing, so a second run needed a manual delete. Now a finished run is moved to `aidlc-docs-<time>/` and the new one starts; an unfinished run is kept and the user is told to resume it or move it. `/aidlc resume` on a finished run says it is complete.
+- **AI-DLC:** stopping a stage with Esc ended the run with no message. Every stop now says where it stopped and to type `/aidlc resume`, once.
+- **Headless:** the checks ran silently, failovers were not shown, and text from separate steps ran together on one line. `Verifying`, the result and `Switched from ... to ...` now go to stderr, and each step's text starts on a new line. A command denied for lack of permission now says which `--allow` rule would permit it.
 
 ## Plan
 
@@ -120,3 +144,23 @@ Four phases, each shippable on its own. Sizes: S under half a day, M about a day
 - No real-model run, no large-repo performance test, no TUI session beyond earlier pty checks.
 - G6 and G7 come from reading the code, not from reproducing a failure.
 - Severity ratings are my judgement.
+
+## Fourth pass: limits
+
+The 40-step limit cut long tasks off, and the 1,000,000-token turn budget was stricter still: every step resends the whole context, so at 50K tokens of context it stopped a turn after about 20 steps. Both are now off by default (0). What stops a runaway turn instead:
+
+- the loop guard: after 3 repeat warnings with no successful edit in between, the turn stops with a message (`maxGuardHitsPerTurn`);
+- Esc, at any time;
+- caps where nobody is watching: subagents 80 steps (was 20), the reviewer 30 (was 15), headless `-p` 200 unless `--max-steps` is given (`0` = no limit).
+
+All of these can be set in `~/.apzur/settings.json` under `limits.agent`.
+
+## Fifth pass: seeing and stopping subagents
+
+Subagents used to show only as one chat line each. Now:
+
+- the prompt box border shows `⧉ N subagents running · M queued · /agents` while any are active;
+- `/agents` lists every subagent of the session with status, elapsed time, tool calls, steps and tokens; `Enter` shows its recent tool calls, its report or error and the transcript path; `x` stops that agent alone (it also works on queued ones);
+- Esc stops background subagents together with the turn (they used to keep running unseen);
+- a permission prompt from a subagent no longer closes an open panel: the panel comes back after the prompt is answered.
+

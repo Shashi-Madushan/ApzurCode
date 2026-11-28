@@ -256,6 +256,33 @@ describe("router", () => {
     expect(router.getPinned("s:main")?.providerId).toBe("cerebras");
   });
 
+  test("a stream that goes silent after its first chunk fails over instead of hanging", async () => {
+    process.env.GROQ_API_KEY = "g1";
+    process.env.CEREBRAS_API_KEY = "c1";
+    const saved = DEFAULT_LIMITS.router.streamIdleTimeoutMs;
+    DEFAULT_LIMITS.router.streamIdleTimeoutMs = 150;
+    try {
+      const { events, seen, router } = setup((c) => (c.host.includes("cerebras") ? sse(textChunks("from cerebras")) : sse([])));
+      const inner = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes("groq")) return inner(input, init);
+        const body = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(`data: {"choices":[{"delta":{"content":"partial "}}]}\n\n`));
+            init?.signal?.addEventListener("abort", () => c.error(new DOMException("Aborted", "AbortError")));
+          },
+        });
+        return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+      }) as unknown as typeof fetch;
+      const out = await ask(router, events);
+      expect(out.assistantText).toBe("from cerebras");
+      expect(seen.some((e) => e.type === "stream_reset")).toBe(true);
+      expect(router.getTrace().some((t) => t.outcome === "failed" && /stalled/.test(t.reason ?? ""))).toBe(true);
+    } finally {
+      DEFAULT_LIMITS.router.streamIdleTimeoutMs = saved;
+    }
+  });
+
   test("keeps one route while healthy (cache stability) and pins per session", async () => {
     process.env.GROQ_API_KEY = "g1";
     process.env.CEREBRAS_API_KEY = "c1";

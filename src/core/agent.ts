@@ -43,6 +43,8 @@ export interface AgentDeps {
   limiter?: Semaphore;
   /** Shared task board; created from the root store when omitted and inherited by children. */
   shared?: SharedMemory;
+  /** Subagents queued or running anywhere in the tree, by id; shared with children. */
+  running?: Map<string, Agent>;
   askUser?: (question: string) => Promise<string>;
 }
 
@@ -78,6 +80,15 @@ export type AgentStatus = "idle" | "running" | "done" | "failed" | "aborted";
 const CHILD_EXCLUDED_TOOLS = new Set(["ask_user", "exit_plan_mode"]);
 let agentCounter = 0;
 
+function describeToolCall(call: { name: string; arguments: string }): string {
+  let args: Record<string, unknown> = {};
+  try {
+    args = JSON.parse(call.arguments || "{}");
+  } catch {}
+  const hint = ["path", "file_path", "pattern", "command", "url", "description"].map((k) => args[k]).find((v) => typeof v === "string") as string | undefined;
+  return hint ? `${call.name} ${hint.replace(/\s+/g, " ").slice(0, 60)}` : call.name;
+}
+
 function scopeAllows(scope: ToolScope, tool: ToolDefinition, isChild: boolean, canSpawn: boolean): boolean {
   if (tool.name === "task" || tool.name === "task_output") return canSpawn && (scope === "all" || (Array.isArray(scope) && scope.includes("task")));
   if (isChild && CHILD_EXCLUDED_TOOLS.has(tool.name)) return false;
@@ -104,6 +115,7 @@ export class Agent {
   private activeModelRef: ProviderModelRef;
   private steeringQueue: string[] = [];
   private activeAbort: AbortController | null = null;
+  private runAbort: AbortController | null = null;
   private totalSessionTokens = 0;
   private fileState = new Map<string, number>();
   private memoryStale = false;
@@ -119,6 +131,7 @@ export class Agent {
       profiles: deps.profiles ?? loadProfiles(deps.config.workspaceRoot),
       limiter: deps.limiter ?? new Semaphore(deps.config.limits.agent.maxParallelSubAgents),
       shared: deps.shared ?? new SharedMemory(deps.store),
+      running: deps.running ?? new Map(),
     };
     this.options = opts;
     this.profile = opts.profile ?? MAIN_PROFILE;
@@ -226,7 +239,17 @@ export class Agent {
   }
 
   abort(): void {
+    this.runAbort?.abort();
     this.activeAbort?.abort();
+    if (this.depth === 0) for (const a of this.deps.running!.values()) a.abort();
+  }
+
+  /** Stops one queued or running subagent; false when no such agent is active. */
+  stopSubagent(id: string): boolean {
+    const child = this.deps.running!.get(id);
+    if (!child) return false;
+    child.abort();
+    return true;
   }
 
   setWriteScope(scope: string[] | null, bashReadOnly = false): void {
@@ -297,39 +320,45 @@ export class Agent {
       return { ...base, ok: false, finalText: "", steps: 0, totalTokens: tokens, aborted, error };
     };
 
-    parentEvents?.emit({ type: "subagent_queued", ...base });
-    let release: () => void;
-    try {
-      release = await this.deps.limiter!.acquire(signal);
-    } catch {
-      return fail("aborted", true);
-    }
-
-    this.status = "running";
-    parentEvents?.emit({
-      type: "subagent_start",
-      ...base,
-      subagentType: this.profile.name,
-      description: this.options.description ?? prompt.slice(0, 60),
-    });
-
-    const unsubscribe = this.deps.events.subscribe((ev) => {
-      if (ev.type === "tool_call_start") {
-        parentEvents?.emit({ type: "subagent_progress", ...base, message: ev.toolCall.name });
-      } else if (ev.type === "usage") {
-        tokens += ev.usage.promptTokens + ev.usage.completionTokens;
-      } else if (ev.type === "warning" || ev.type === "error") {
-        parentEvents?.emit({ type: "warning", message: `[${this.name}] ${ev.message}` });
-      }
-    });
+    const stop = new AbortController();
+    this.runAbort = stop;
     const onAbort = () => this.abort();
     signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) stop.abort();
+    this.deps.running!.set(this.id, this);
+    parentEvents?.emit({ type: "subagent_queued", ...base });
 
     let result: AgentResult;
+    let release: (() => void) | undefined;
+    let unsubscribe: (() => void) | undefined;
     try {
-      if (signal?.aborted) {
-        result = fail("aborted", true);
-      } else {
+      release = await this.deps.limiter!.acquire(stop.signal);
+      if (stop.signal.aborted) throw new Error("aborted");
+    } catch {
+      release?.();
+      release = undefined;
+    }
+
+    if (!release) {
+      result = fail("aborted", true);
+    } else {
+      this.status = "running";
+      parentEvents?.emit({
+        type: "subagent_start",
+        ...base,
+        subagentType: this.profile.name,
+        description: this.options.description ?? prompt.slice(0, 60),
+      });
+      unsubscribe = this.deps.events.subscribe((ev) => {
+        if (ev.type === "tool_call_start") {
+          parentEvents?.emit({ type: "subagent_progress", ...base, message: describeToolCall(ev.toolCall) });
+        } else if (ev.type === "usage") {
+          tokens += ev.usage.promptTokens + ev.usage.completionTokens;
+        } else if (ev.type === "warning" || ev.type === "error") {
+          parentEvents?.emit({ type: "warning", message: `[${this.name}] ${ev.message}` });
+        }
+      });
+      try {
         const r = await this.runTurn(prompt);
         const hasReport = r.finalText.trim().length > 0;
         this.status = r.aborted ? "aborted" : hasReport ? "done" : "failed";
@@ -342,14 +371,15 @@ export class Agent {
           aborted: r.aborted,
           error: r.aborted ? "aborted" : hasReport ? undefined : "no final report produced",
         };
+      } catch (err) {
+        result = fail(err instanceof Error ? err.message : String(err));
       }
-    } catch (err) {
-      result = fail(err instanceof Error ? err.message : String(err));
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe();
-      release();
     }
+    signal?.removeEventListener("abort", onAbort);
+    unsubscribe?.();
+    release?.();
+    this.deps.running!.delete(this.id);
+    this.runAbort = null;
 
     const cap = this.deps.config.limits.agent.subAgentReportMaxChars;
     if (result.finalText.length > cap) {
@@ -357,7 +387,7 @@ export class Agent {
     }
     this.options.parent?.addTokens(tokens);
     // Keep every subagent transcript, grouped under the session that spawned it.
-    const logPath = this.dumpTranscript();
+    const logPath = release ? this.dumpTranscript() : undefined;
     if (!result.ok && !result.aborted && logPath) {
       result.error = `${result.error ?? "failed"} (transcript: ${logPath})`;
     }
@@ -366,8 +396,11 @@ export class Agent {
       type: "subagent_end",
       ...base,
       ok: result.ok,
+      aborted: result.aborted,
       steps: result.steps,
       totalTokens: result.totalTokens,
+      report: result.ok ? result.finalText : result.error,
+      transcript: logPath,
     });
     return result;
   }
@@ -495,12 +528,14 @@ export class Agent {
     this.childTokens = 0;
     let stopHookRan = false;
     let verifyRounds = 0;
+    let guardHits = 0;
+    this.loopDetector.reset();
     this.editedThisTurn = false;
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
     try {
-      while (steps < maxSteps) {
+      while (maxSteps === 0 || steps < maxSteps) {
         if (tokenBudget > 0 && turnTokens + this.childTokens >= tokenBudget) {
           events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens + this.childTokens}/${tokenBudget}). Send another message to continue.` });
           break;
@@ -625,6 +660,7 @@ export class Agent {
         }
 
         const hasMutating = toolCalls.some((tc) => this.deps.tools.get(tc.name)?.mutating !== false);
+        let madeProgress = false;
 
         const runOneTool = async (tc: ToolCall) => {
           const start = Date.now();
@@ -683,7 +719,8 @@ export class Agent {
                       if (req.isolation === "worktree") {
                         wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
                       }
-                      if (this.deps.profiles!.get(req.subagentType ?? "explore")?.tools !== "readonly") this.editedThisTurn = true;
+                      const childType = req.subagentType ?? "explore";
+                      if (!wt && childType !== "reviewer" && this.deps.profiles!.get(childType)?.tools !== "readonly") this.editedThisTurn = true;
                       const res = await this.spawn(req.subagentType ?? "explore", {
                         description: req.description,
                         attributionNodeId: attributionId,
@@ -709,7 +746,10 @@ export class Agent {
           );
 
           if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
-          if (result.ok && result.modifiedFile) this.editedThisTurn = true;
+          if (result.ok && result.modifiedFile) {
+            this.editedThisTurn = true;
+            madeProgress = true;
+          }
 
           const durationMs = Date.now() - start;
           store.append("tool_result", {
@@ -757,15 +797,25 @@ export class Agent {
             content: `[System Guard] You repeated the same failing tool call ${guardThreshold} times. Change your approach, inspect the error carefully, or ask the user for guidance.`,
           });
           identicalErrorStreak = 0;
+          guardHits++;
         }
 
         const loopNote = this.loopDetector.check();
-        if (loopNote) this.pendingNotes.push(`[System Guard] ${loopNote}`);
+        if (loopNote) {
+          this.pendingNotes.push(`[System Guard] ${loopNote}`);
+          guardHits++;
+        }
+        if (madeProgress) guardHits = 0;
+        const maxGuardHits = config.limits.agent.maxGuardHitsPerTurn;
+        if (maxGuardHits > 0 && guardHits >= maxGuardHits) {
+          events.emit({ type: "warning", message: `Stopped after ${steps} steps: the agent kept repeating calls that make no progress. Send a message to steer it.` });
+          break;
+        }
 
         this.drainSteering();
       }
 
-      if (!completedNaturally && !controller.signal.aborted && steps >= maxSteps) {
+      if (!completedNaturally && !controller.signal.aborted && maxSteps > 0 && steps >= maxSteps) {
         events.emit({
           type: "warning",
           message: `Reached maximum steps per turn (${maxSteps}). Send another message to continue.`,

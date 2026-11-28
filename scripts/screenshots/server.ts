@@ -52,6 +52,24 @@ const provider = startFakeProvider((req) => {
   if (aidlc) return aidlc;
   const results = req.messages.filter((m) => m.role === "tool").length;
   const prompt = String([...req.messages].reverse().find((m) => m.role === "user")?.content ?? "");
+  if (req.system.includes("general-purpose subagent")) {
+    const steps = [
+      { name: "read_file", args: { path: "src/api.ts" } },
+      { name: "grep", args: { pattern: "fetchUser" } },
+      { name: "read_file", args: { path: "package.json" } },
+    ];
+    if (results < steps.length) return { text: "Checking.", toolCalls: [steps[results]!], usage: { prompt: 2400, completion: 40 }, delayMs: 2500 };
+    return { text: `Checked ${prompt}: fetchUser has one caller, no lint issues, and the retry path is covered.`, usage: { prompt: 2900, completion: 60 }, delayMs: 1500 };
+  }
+  if (prompt.includes("in parallel")) {
+    if (results > 0) return { text: "Started four helpers in the background. I'll read their reports when they finish.", usage: { prompt: 3600, completion: 30 } };
+    const jobs = ["review src/api.ts", "find fetchUser callers", "check the lint setup", "summarize package.json"];
+    return {
+      text: "I'll split this into four background helpers.",
+      toolCalls: jobs.map((d) => ({ name: "task", args: { subagent_type: "general", description: d, prompt: d, background: true } })),
+      usage: { prompt: 3400, completion: 80 },
+    };
+  }
   if (!prompt.includes("retry")) return { text: "Hi! Ask me to change code in this workspace.", usage: { prompt: 3200, completion: 14 } };
   if (results === 0) return { text: "I'll start by reading the file.", toolCalls: [{ name: "read_file", args: { path: "src/api.ts" } }], usage: { prompt: 3400, completion: 40 } };
   if (results === 1)
