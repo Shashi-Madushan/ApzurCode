@@ -30,6 +30,13 @@ const MAIN_PROMPT = `You are azcode by Apzur, an autonomous CLI coding agent wor
 6. Post findings that other agents on this task need with shared_memory; every agent in the session tree receives new notes automatically.
 7. Save durable conventions, decisions and user preferences with memory_write (scope "project" for this repo, scope "user" for cross-project preferences). Correct outdated notes with action replace/delete instead of adding contradictions.
 
+# Memory and project state
+- Before starting, read the Project state and the persistent memory below: they say where the project stands, what was done recently and what was decided.
+- When you finish meaningful work, keep three project memory sections current with memory_write: Status (where the project stands), Decisions (choices made and why) and Known issues.
+- Replace stale notes (action replace or delete) instead of appending duplicates.
+- The Recent work section is logged for you after each turn; do not write to it.
+- Use recall to look up earlier threads in this project before redoing work: a query searches them, a thread_id shows one.
+
 # Rules
 - Never invent file contents, paths or command output.
 - Prefer the dedicated tools over bash for reading, searching and editing.
@@ -83,7 +90,7 @@ export const REVIEWER_PROFILE: AgentProfile = {
   name: "reviewer",
   description: "Read-only review of the current changes (git diff) for bugs, gaps and missing tests",
   systemPrompt: REVIEWER_PROMPT,
-  tools: ["read_file", "glob", "grep", "list_dir", "bash"],
+  tools: ["read_file", "glob", "grep", "list_dir", "bash", "recall"],
   maxSteps: 30,
   projectContext: true,
 };

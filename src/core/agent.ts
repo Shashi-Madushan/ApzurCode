@@ -26,6 +26,11 @@ import { join } from "node:path";
 import { EventBus } from "./events.ts";
 import { streamModelResponse, type StreamedResponse } from "./model-stream.ts";
 import { buildDynamicTurnContext, buildSystemPrompt } from "./prompt-builder.ts";
+import { buildProjectState } from "../session/project-state.ts";
+import { progressLine, progressMarker, type TurnOutcome } from "../session/progress.ts";
+import { threadOf } from "../session/threads.ts";
+import { recordProgress } from "../memory/memory-store.ts";
+import { listBackground } from "../tools/background.ts";
 import { loadProfiles, MAIN_PROFILE, type AgentProfile, type ToolScope } from "./profiles.ts";
 import { Semaphore } from "./semaphore.ts";
 import type { AgentConfig, ChatMessage, ProviderModelRef, ToolCall } from "./types.ts";
@@ -124,6 +129,8 @@ export class Agent {
   private writeScope: string[] | null = null;
   private bashReadOnly = false;
   private editedThisTurn = false;
+  private stateBlock = "";
+  private turnChecks: boolean | null = null;
 
   constructor(deps: AgentDeps, initialModelRef?: ProviderModelRef, opts: AgentOptions = {}) {
     this.deps = {
@@ -154,7 +161,7 @@ export class Agent {
 
   private buildPrompt(): string {
     const projectCtx = loadProjectMemory(this.deps.config.workspaceRoot, this.deps.config.limits.memory);
-    return buildSystemPrompt(this.profile, projectCtx);
+    return buildSystemPrompt(this.profile, projectCtx, this.stateBlock);
   }
 
   getProfiles(): AgentProfile[] {
@@ -505,7 +512,11 @@ export class Agent {
     const { events, config, store } = this.deps;
     // Memory written last turn is folded in here: one prompt-prefix change per turn
     // instead of one per step, so the provider cache survives the rest of the turn.
-    if (this.memoryStale) this.reloadProjectMemory();
+    // The project state block is built once per turn and kept for its steps, so the prompt prefix stays stable.
+    if (this.depth === 0 && this.profile.projectContext) {
+      this.stateBlock = this.safeProjectState();
+      this.reloadProjectMemory();
+    } else if (this.memoryStale) this.reloadProjectMemory();
     events.emit({ type: "turn_start", prompt: userPrompt });
 
     const envTag = buildDynamicTurnContext(this.cwd);
@@ -531,6 +542,8 @@ export class Agent {
     let guardHits = 0;
     this.loopDetector.reset();
     this.editedThisTurn = false;
+    this.turnChecks = null;
+    const todosDoneBefore = this.doneTodos();
     const tokenBudget = config.limits.agent.maxTokensPerTurn;
     let completedNaturally = false;
 
@@ -699,6 +712,7 @@ export class Agent {
               config,
               checkpoints: this.deps.checkpoints,
               sessionNodeId: attributionId,
+              sessionId: store.sessionId,
               signal: controller.signal,
               onOutputDelta: (chunk) => {
                 events.emit({ type: "tool_output_delta", toolCallId: tc.id, chunk });
@@ -823,15 +837,44 @@ export class Agent {
       }
 
       events.emit({ type: "turn_end", steps, aborted: controller.signal.aborted });
+      await this.logProgress(userPrompt, finalText, controller.signal.aborted ? "stopped" : completedNaturally ? "finished" : "failed", todosDoneBefore);
       return { finalText, steps, aborted: controller.signal.aborted };
     } catch (err) {
       if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
         events.emit({ type: "turn_end", steps, aborted: true });
+        await this.logProgress(userPrompt, finalText, "stopped", todosDoneBefore);
         return { finalText, steps, aborted: true };
       }
+      await this.logProgress(userPrompt, finalText, "failed", todosDoneBefore);
       throw err;
     } finally {
       this.activeAbort = null;
+    }
+  }
+
+  private safeProjectState(): string {
+    try {
+      return buildProjectState(this.deps.config.workspaceRoot, this.deps.store.sessionId, listBackground(), Date.now());
+    } catch {
+      return "";
+    }
+  }
+
+  private doneTodos(): number {
+    return Number(/^Todos \((\d+)\//.exec(this.todoState.current)?.[1] ?? 0);
+  }
+
+  /** After a turn that changed something, refreshes this thread's line under "Recent work" in the project memory. */
+  private async logProgress(userPrompt: string, answer: string, outcome: TurnOutcome, todosDoneBefore: number): Promise<void> {
+    const { config, store } = this.deps;
+    if (this.depth !== 0 || !this.profile.projectContext || !config.recordProgress || userPrompt.startsWith("# AI-DLC stage:")) return;
+    if (!(this.editedThisTurn || this.doneTodos() > todosDoneBefore || this.turnChecks === false)) return;
+    try {
+      const thread = threadOf(store.sessionId, Date.now(), store.getAllEntries());
+      const note = progressLine(thread, config.workspaceRoot, answer, outcome, this.turnChecks, Date.now());
+      await recordProgress(config.workspaceRoot, config.limits.memory, progressMarker(store.sessionId), note);
+    } catch (err) {
+      reportProblem("memory", "The progress log in the project memory could not be updated", err);
     }
   }
 
@@ -846,6 +889,7 @@ export class Agent {
     events.emit({ type: "info", message: `Verifying: ${commands.join(", ")}` });
     const res = await runVerify(commands, this.cwd, signal);
     events.emit(res.ok ? { type: "info", message: "Verification passed." } : { type: "warning", message: "Verification failed; sending the output back to the model." });
+    this.turnChecks = res.ok;
     return res.ok ? null : res.report;
   }
 

@@ -8,6 +8,7 @@ interface BackgroundProcess {
   output: string;
   readOffset: number;
   exitCode: number | null;
+  startedAt: number;
 }
 
 const MAX_BUFFER_CHARS = 200_000;
@@ -17,7 +18,7 @@ let counter = 0;
 export function startBackground(command: string, cwd: string): string {
   const id = `bg_${++counter}`;
   const child = spawn("/bin/bash", ["-lc", command], { cwd, env: scrubbedEnv(), detached: true });
-  const entry: BackgroundProcess = { child, command, output: "", readOffset: 0, exitCode: null };
+  const entry: BackgroundProcess = { child, command, output: "", readOffset: 0, exitCode: null, startedAt: Date.now() };
   const onData = (chunk: Buffer) => {
     entry.output += chunk.toString("utf8");
     if (entry.output.length > MAX_BUFFER_CHARS) {
@@ -45,6 +46,18 @@ function killEntry(entry: BackgroundProcess): void {
   } catch {
     entry.child.kill("SIGKILL");
   }
+}
+
+export interface BackgroundInfo {
+  id: string;
+  command: string;
+  running: boolean;
+  startedAt: number;
+}
+
+/** The background commands of this process, oldest first. */
+export function listBackground(): BackgroundInfo[] {
+  return Array.from(processes, ([id, p]) => ({ id, command: p.command, running: p.exitCode === null, startedAt: p.startedAt }));
 }
 
 export function killAllBackground(): void {
