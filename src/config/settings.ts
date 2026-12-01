@@ -18,6 +18,7 @@ export interface PartialSettings {
   sandbox?: boolean;
   verify?: string[] | "auto" | false;
   sessionRetentionDays?: number;
+  memory?: { recordProgress?: boolean };
   hooks?: Partial<HooksConfig>;
   mcpServers?: Record<string, McpServerConfig>;
 }
@@ -65,6 +66,7 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
     verify: "auto",
     ignoredProjectSettings: [],
     sessionRetentionDays: 0,
+    recordProgress: true,
     hooks: { preToolUse: [], postToolUse: [], userPromptSubmit: [], stop: [] },
     mcpServers: {},
   };
@@ -117,6 +119,7 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         maxOutputBytes: mergedLimits.tools.bashMaxOutputBytes,
       },
       sessionRetentionDays: src.sessionRetentionDays ?? target.sessionRetentionDays,
+      recordProgress: src.memory?.recordProgress ?? target.recordProgress,
       sandbox: src.sandbox ?? target.sandbox,
       verify: src.verify ?? target.verify,
       allowedDirs: Array.from(new Set([...target.allowedDirs, ...(src.allowedDirs ?? [])])),

@@ -198,6 +198,7 @@ Design notes: [docs/AIDLC_PROGRESS.md](docs/AIDLC_PROGRESS.md).
 | `web_fetch` | No | Fetch a page as text |
 | `task`, `task_output` | – | Start subagents and read their results |
 | `todo_write`, `ask_user`, `exit_plan_mode` | No | Track steps, ask you a question, leave plan mode |
+| `recall` | No | Search this project's past sessions, or read one's digest (first request, last answer, files, open todos) |
 | `memory_write`, `shared_memory` | Yes | Project `MEMORY.md` / user `USER.md`, and the subagent blackboard |
 
 <sub>* In `auto` mode, read-only shell commands (`ls`, `cat`, `git status`, `rg`, …) run without asking.</sub>
@@ -257,6 +258,9 @@ The full catalog (`src/providers/catalog.ts`) has 50 providers, including Cerebr
 2. `AGENTS.md` (or `CLAUDE.md`) from the git root down to the working folder; `@file.md` lines import other files
 3. `~/.apzur/USER.md`: preferences the agent saved about you
 4. `~/.apzur/projects/<id>/MEMORY.md`: project notes the agent saved (capped at 200 lines / 25 KB)
+5. A generated **Project state** block, rebuilt at the start of every turn (at most 60 lines / 6 KiB; marked as possibly stale, untrusted data): git branch and uncommitted files, recent commits, this project's recent threads and their open todos, the AI-DLC stage and running background commands.
+
+**Progress log.** After a turn that changed files, completed a todo or failed its checks, azcode adds or refreshes one line for the session under `## Recent work` in `MEMORY.md` (newest 12 kept), tagged `(t:abcd1234)`. Turn it off with `{"memory": {"recordProgress": false}}` in settings. The agent can look up earlier sessions with the read-only `recall` tool. The desktop app shares these files and the same formats.
 
 ## Context compaction
 

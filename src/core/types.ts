@@ -88,6 +88,8 @@ export interface AgentConfig {
   verify: string[] | "auto" | false;
   ignoredProjectSettings: string[];
   sessionRetentionDays: number;
+  /** Log one line per thread under `## Recent work` in the project memory after each turn that changed something. */
+  recordProgress: boolean;
   hooks: HooksConfig;
   mcpServers: Record<string, McpServerConfig>;
 }

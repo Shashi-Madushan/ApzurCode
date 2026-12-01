@@ -157,6 +157,26 @@ export function replaceNote(doc: MemoryDoc, section: string, find: string, repla
   return "ok";
 }
 
+/**
+ * Adds `note` to a section, replacing the note there that ends with `marker` (so one line per
+ * thread stays current), keeps only the newest `keep` notes of that section and, when the file is
+ * over its caps, drops this section's oldest notes first (never its last one).
+ */
+export function upsertMarkedNote(doc: MemoryDoc, section: string, marker: string, note: string, keep: number, maxLines: number, maxBytes: number): void {
+  const block = ensureSection(doc, section);
+  const firstNote = () => block.lines.findIndex((l) => noteText(l) !== null);
+  const existing = block.lines.findIndex((l) => noteText(l)?.endsWith(marker));
+  if (existing >= 0) block.lines.splice(existing, 1);
+  block.lines.splice(contentEnd(block.lines), 0, `- ${note}`);
+  while (bulletCount(block) > keep) block.lines.splice(firstNote(), 1);
+  for (;;) {
+    const text = serializeMemoryDoc(doc);
+    const lines = text === "" ? 0 : text.split("\n").length;
+    if ((lines <= maxLines && Buffer.byteLength(text, "utf8") <= maxBytes) || bulletCount(block) <= 1) return;
+    block.lines.splice(firstNote(), 1);
+  }
+}
+
 function bulletCount(block: MemoryBlock): number {
   return block.kind === "section" ? block.lines.filter((l) => noteText(l) !== null).length : 0;
 }

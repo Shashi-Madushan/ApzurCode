@@ -13,6 +13,7 @@ import { grepTool } from "./grep.ts";
 import { memoryWriteTool } from "./memory-write.ts";
 import type { PermissionEngine } from "./permissions.ts";
 import { readFileTool } from "./read-file.ts";
+import { recallTool } from "./recall.ts";
 import { sharedMemoryTool } from "./shared-memory.ts";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./types.ts";
 import { taskOutputTool, taskTool } from "./task.ts";
@@ -46,6 +47,7 @@ export class ToolRegistry {
       bashTool,
       memoryWriteTool,
       sharedMemoryTool,
+      recallTool,
       multiEditTool,
       listDirTool,
       bashOutputTool,
@@ -118,7 +120,7 @@ export class ToolRegistry {
         ? `bash(${String(parsedArgs.command ?? "").slice(0, 240)})`
         : name === "memory_write"
           ? `memory_write(${String(parsedArgs.section ?? "")}: ${String(parsedArgs.content ?? "").slice(0, 200)})`
-          : `${name}(${String(parsedArgs.path ?? parsedArgs.pattern ?? parsedArgs.section ?? parsedArgs.url ?? "")})`);
+          : `${name}(${String(parsedArgs.path ?? parsedArgs.pattern ?? parsedArgs.section ?? parsedArgs.query ?? parsedArgs.thread_id ?? parsedArgs.url ?? "")})`);
 
     const ruleKey =
       name === "bash"

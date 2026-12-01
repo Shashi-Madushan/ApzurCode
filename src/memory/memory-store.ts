@@ -13,6 +13,7 @@ import {
   sanitizeNotes,
   sanitizeSectionTitle,
   serializeMemoryDoc,
+  upsertMarkedNote,
   type NoteMatch,
 } from "./memory-doc.ts";
 
@@ -79,5 +80,29 @@ export async function updateMemory(
       renameSync(tmp, path);
     }
     return { path, section, added, touched, match, evicted };
+  });
+}
+
+/** Section of the project memory that holds the automatic one-line progress log. */
+export const PROGRESS_SECTION = "Recent work";
+const PROGRESS_NOTES = 12;
+
+/**
+ * Adds or refreshes the progress line that ends with `marker` in the project memory, under the
+ * same lock, caps and atomic write as `updateMemory`. Nothing is written when the file is unchanged.
+ */
+export async function recordProgress(workspaceRoot: string, limits: LimitsConfig["memory"], marker: string, note: string): Promise<void> {
+  const path = getMemoryPath("project", workspaceRoot);
+  mkdirSync(dirname(path), { recursive: true });
+  await withFileLock(path, () => {
+    const before = existsSync(path) ? readFileSync(path, "utf8") : null;
+    const doc = before === null ? newMemoryDoc(TITLES.project) : parseMemoryDoc(before);
+    upsertMarkedNote(doc, PROGRESS_SECTION, marker, note, PROGRESS_NOTES, limits.maxMemoryLines, limits.maxMemoryBytes);
+    enforceMemoryCap(doc, limits.maxMemoryLines, limits.maxMemoryBytes);
+    const text = `${serializeMemoryDoc(doc)}\n`;
+    if (text === before) return;
+    const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+    writeFileSync(tmp, text, "utf8");
+    renameSync(tmp, path);
   });
 }

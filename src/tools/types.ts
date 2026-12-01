@@ -17,6 +17,8 @@ export interface ToolExecutionContext {
   config: AgentConfig;
   checkpoints: CheckpointManager;
   sessionNodeId: string;
+  /** Id of the session (thread) this call belongs to; `recall` leaves it out of searches. */
+  sessionId?: string;
   signal: AbortSignal;
   onOutputDelta?: (chunk: string) => void;
   spawnSubAgent?: (req: SubAgentRequest) => Promise<SubAgentOutcome>;
