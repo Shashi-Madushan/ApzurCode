@@ -5,21 +5,14 @@ description: Get azcode running and finish a first task in a few minutes.
 ## What you need
 
 - macOS or Linux.
-- [Bun](https://bun.sh) 1.1 or newer. This is the recommended way to run azcode. Node.js 22.18 or newer also works.
-- Git, and npm if you want the `azcode` command.
+- [Node.js](https://nodejs.org) 22.18 or newer. npm comes with it.
 - An API key for one provider, or a local model in Ollama or LM Studio.
 
-azcode is not on the npm registry. You install it from the repository.
-
-## 1. Get the code and link the command
+## 1. Install azcode
 
 ```bash
-git clone {{repo}}.git
-cd ApzurCode
-npm link
+npm install -g azcode
 ```
-
-`npm link` adds the `azcode` command to your shell. The command starts with Bun, so Bun must be installed. There are no runtime packages to install.
 
 Check that it works:
 
@@ -27,13 +20,12 @@ Check that it works:
 azcode --version
 ```
 
-### Without npm, or with Node.js only
+### Without installing
 
-Run the entry file by its full path from your project folder:
+This downloads azcode and starts it in the current folder:
 
 ```bash
-bun /path/to/ApzurCode/bin/azcode.ts
-node /path/to/ApzurCode/bin/azcode.ts
+npx azcode
 ```
 
 azcode works in the folder you start it from, so run it inside your project.
@@ -73,11 +65,10 @@ Not happy with the result? Type `/rewind` to undo the file changes.
 
 ## Update or remove
 
-To update, pull the newest code. The linked command uses it straight away.
+To update to the newest version:
 
 ```bash
-cd ApzurCode
-git pull
+npm install -g azcode@latest
 ```
 
 To remove the command, run `npm uninstall -g azcode`. Your settings and sessions stay in `~/.apzur` until you delete that folder.

@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>A local-first, multi-provider coding agent for your terminal.</b><br>
-  Pure TypeScript · zero runtime dependencies · runs on Bun or Node 22
+  Pure TypeScript · zero runtime dependencies · runs on Node 22.18+
 </p>
 
 <p align="center">
@@ -37,22 +37,20 @@
 
 ## Quick start
 
-**Requirements:** [Bun](https://bun.sh) 1.1+ (recommended) or Node.js 22.18+. There is nothing to `npm install`.
+**Requirements:** macOS or Linux, and [Node.js](https://nodejs.org) 22.18+.
 
 ```bash
-# 1. Give it a key for any provider (or run Ollama / LM Studio locally)
+# 1. Install it
+npm install -g azcode
+
+# 2. Give it a key for any provider (or run Ollama / LM Studio locally)
 export GEMINI_API_KEY="your-key"     # or GROQ_API_KEY, OPENROUTER_API_KEY, ...
 
-# 2. Start the TUI
-bun run bin/azcode.ts                # or: node bin/azcode.ts
-```
-
-To run it as `azcode` from anywhere, link it once from the repo root:
-
-```bash
-npm link
+# 3. Start it in your project
 azcode
 ```
+
+To try it without installing, run `npx azcode`. To run it from the source code, see [Development](#development).
 
 You can also add providers and keys from inside the TUI with `/providers`.
 
@@ -298,6 +296,16 @@ Settings live in `~/.apzur/settings.json` (global) and `.apzur/settings.json` (p
 
 ## Development
 
+You need [Bun](https://bun.sh) to build and test.
+
+```bash
+git clone https://github.com/Shashi-Madushan/ApzurCode.git
+cd ApzurCode
+bun install
+bun run dev                # start the TUI from source
+npm link                   # or make `azcode` run this copy; run `bun run build` after each change
+```
+
 ```text
 bin/azcode.ts        CLI entry point (TUI, -p, providers and router commands)
 src/core/            agent loop, events, headless runner, profiles, verify, worktrees
@@ -318,6 +326,8 @@ bun run test:integration   # real agent against a scripted local provider, no ke
 bun run eval -- --provider <id> -m <model>   # six small tasks against a real model
 scripts/screenshots/run.sh                   # regenerate the screenshots in docs/images
 ```
+
+**Release.** Set the same version in `package.json` and `src/config/branding.ts`, then run `npm publish`. It runs all the checks and builds `dist/azcode.js` first.
 
 <p align="center">
   <img src="docs/images/tui-narrow.svg" alt="Compact header in a 70 column terminal" width="480"><br>

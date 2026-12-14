@@ -4,13 +4,13 @@ description: Common problems and how to fix them.
 ---
 ## The azcode command is not found
 
-Run `npm link` again in the repository folder. If it is still missing, npm's `bin` folder is not in your `PATH`. This prints where npm puts commands. Add its `bin` folder to your `PATH`:
+Run `npm install -g azcode` again. If it is still missing, npm's `bin` folder is not in your `PATH`. This prints where npm puts commands. Add its `bin` folder to your `PATH`:
 
 ```bash
 npm prefix -g
 ```
 
-If you see `env: bun: No such file or directory`, install [Bun](https://bun.sh), or start azcode with Node.js as shown in [Install](index.html#without-npm-or-with-nodejs-only).
+If azcode stops with an error as soon as it starts, run `node --version`. It needs Node.js 22.18 or newer.
 
 ## No usable providers for auto routing
 

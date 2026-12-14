@@ -10,11 +10,9 @@
 </div>
 <div>
 <code-panel title="Install">
-git clone https://github.com/Shashi-Madushan/ApzurCode.git
-cd ApzurCode
-npm link
+npm install -g azcode
 </code-panel>
-<p class="small">Needs Bun 1.1 or newer, and npm for the link step. It has no runtime packages to install.</p>
+<p class="small">Needs Node.js 22.18 or newer, on macOS or Linux. To try it without installing, run <code>npx azcode</code>.</p>
 </div>
 </div>
 {{shot edit eager | azcode after a finished task: it read src/api.ts, showed a diff of its edit, ran the lint command, and reported that the checks passed}}
