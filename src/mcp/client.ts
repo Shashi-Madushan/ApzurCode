@@ -25,6 +25,7 @@ export class McpClient {
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private buffer = "";
+  private exited = false;
 
   constructor(serverName: string, config: McpServerConfig) {
     this.serverName = serverName;
@@ -36,6 +37,7 @@ export class McpClient {
   }
 
   private request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (this.exited) return Promise.reject(new Error(`MCP server ${this.serverName} is not running; restart the app to use it again`));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -84,7 +86,10 @@ export class McpClient {
     });
     this.child.stdout.on("data", (c: Buffer) => this.onData(c));
     this.child.stderr.on("data", () => undefined);
+    // Writing to a server that just died must not crash the app; "close" reports it.
+    this.child.stdin.on("error", () => undefined);
     this.child.on("close", () => {
+      this.exited = true;
       for (const p of this.pending.values()) p.reject(new Error(`MCP ${this.serverName} exited`));
       this.pending.clear();
     });

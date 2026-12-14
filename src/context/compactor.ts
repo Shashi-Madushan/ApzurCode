@@ -150,7 +150,8 @@ export class ContextCompactor {
       params.signal,
       true
     )) {
-      if (event.type === "text_delta") text += event.text;
+      if (event.type === "route_reset") text = "";
+      else if (event.type === "text_delta") text += event.text;
     }
     return text.trim();
   }

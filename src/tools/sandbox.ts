@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentConfig } from "../core/types.ts";
 
 export interface SpawnSpec {
   command: string;
@@ -58,4 +59,10 @@ export function wrapInSandbox(
     };
   }
   return null;
+}
+
+/** Every model-influenced command goes through here: sandboxed when enabled and available, unchanged otherwise. */
+export function sandboxCommand(inner: SpawnSpec, config: Pick<AgentConfig, "sandbox" | "allowedDirs">, workspaceRoot: string): SpawnSpec {
+  if (!config.sandbox || !sandboxAvailable()) return inner;
+  return wrapInSandbox(inner, [workspaceRoot, ...config.allowedDirs, ...toolCacheRoots()]) ?? inner;
 }

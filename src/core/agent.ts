@@ -4,7 +4,8 @@ import { createWorktree, finishWorktree, type Worktree } from "./worktree.ts";
 import { LoopDetector } from "./loop-detector.ts";
 import { reportProblem } from "./problems.ts";
 import { recordFileState } from "../tools/path-guard.ts";
-import { resolveVerifyCommands, runVerify } from "./verify.ts";
+import { resolveVerifyCommands, runVerify, scriptsChangedByAgent } from "./verify.ts";
+import { sandboxCommand } from "../tools/sandbox.ts";
 import { ContextManager, type ContextStats } from "../context/context-manager.ts";
 import { estimateToolSchemaTokens } from "../context/token-counter.ts";
 import { updateMemory } from "../memory/memory-store.ts";
@@ -21,6 +22,7 @@ import type { CheckpointManager } from "../tools/checkpoints.ts";
 import type { PermissionEngine } from "../tools/permissions.ts";
 import type { ToolGateResult, ToolRegistry } from "../tools/registry.ts";
 import type { SubAgentOutcome, ToolDefinition, ToolExecutionContext, ToolResult } from "../tools/types.ts";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EventBus } from "./events.ts";
@@ -725,7 +727,7 @@ export class Agent {
                 let wt: Worktree | undefined;
                 try {
                   if (req.isolation === "worktree") {
-                    wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
+                    wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`);
                   }
                   const childType = req.subagentType ?? "explore";
                   if (!wt && childType !== "reviewer" && this.deps.profiles!.get(childType)?.tools !== "readonly") this.editedThisTurn = true;
@@ -915,8 +917,23 @@ export class Agent {
     const { config, events } = this.deps;
     const commands = resolveVerifyCommands(config.verify, this.cwd);
     if (commands.length === 0) return null;
+    if (config.verify === "auto" && scriptsChangedByAgent(this.cwd, this.deps.checkpoints)) {
+      // The checks would now run commands the model wrote, so they need the same approval as bash.
+      for (const command of commands) {
+        const perm = await this.deps.permissions.check(
+          { toolName: "bash", mutating: true, summary: `bash(${command}) [package.json scripts were changed by the agent]`, ruleKey: `bash(${command})` },
+          command,
+          signal,
+          { events }
+        );
+        if (!perm.allowed) {
+          events.emit({ type: "warning", message: `Checks skipped: the agent changed the package.json scripts, so "${command}" needs your approval.` });
+          return null;
+        }
+      }
+    }
     events.emit({ type: "info", message: `Verifying: ${commands.join(", ")}` });
-    const res = await runVerify(commands, this.cwd, signal);
+    const res = await runVerify(commands, this.cwd, signal, (spec) => sandboxCommand(spec, config, config.workspaceRoot));
     events.emit(res.ok ? { type: "info", message: "Verification passed." } : { type: "warning", message: "Verification failed; sending the output back to the model." });
     this.turnChecks = res.ok;
     return res.ok ? null : res.report;

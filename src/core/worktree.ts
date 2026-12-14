@@ -26,7 +26,20 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-export async function createWorktree(workspaceRoot: string, id: string): Promise<Worktree> {
+let gitQueue: Promise<unknown> = Promise.resolve();
+
+/** Git locks shared refs while adding or removing worktrees, so parallel subagents take turns. */
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const result = gitQueue.then(work);
+  gitQueue = result.catch(() => undefined);
+  return result;
+}
+
+export function createWorktree(workspaceRoot: string, id: string): Promise<Worktree> {
+  return oneAtATime(() => addWorktree(workspaceRoot, id));
+}
+
+async function addWorktree(workspaceRoot: string, id: string): Promise<Worktree> {
   const repoRoot = await git(workspaceRoot, ["rev-parse", "--show-toplevel"]);
   const snapshot = (await git(repoRoot, ["stash", "create"]).catch(() => "")) || "HEAD";
   const dir = join(getWorktreesDir(), `${repoRoot.split("/").pop()}-${id}`);
@@ -37,7 +50,11 @@ export async function createWorktree(workspaceRoot: string, id: string): Promise
   return { path: dir, branch, repoRoot, base };
 }
 
-export async function finishWorktree(wt: Worktree, keepAlways = false): Promise<WorktreeOutcome> {
+export function finishWorktree(wt: Worktree, keepAlways = false): Promise<WorktreeOutcome> {
+  return oneAtATime(() => closeWorktree(wt, keepAlways));
+}
+
+async function closeWorktree(wt: Worktree, keepAlways: boolean): Promise<WorktreeOutcome> {
   let status = "";
   let ahead = "";
   let unknown = false;

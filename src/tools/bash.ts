@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { beginBashCheckpoint } from "./bash-checkpoint.ts";
 import { startBackground } from "./background.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
-import { sandboxAvailable, toolCacheRoots, wrapInSandbox } from "./sandbox.ts";
+import { sandboxCommand } from "./sandbox.ts";
 import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -51,7 +51,7 @@ export const bashTool: ToolDefinition = {
     const runCwd = args.cwd ? guardedCwd.path : ctx.cwd;
 
     if (args.run_in_background) {
-      const id = startBackground(command, runCwd);
+      const id = startBackground(sandboxCommand({ command: "/bin/bash", args: ["-lc", command] }, ctx.config, ctx.workspaceRoot), command, runCwd);
       return { ok: true, output: `Started background process ${id}. Use bash_output with id "${id}" to read output, bash_kill to stop it.` };
     }
 
@@ -59,12 +59,7 @@ export const bashTool: ToolDefinition = {
     const wrapped = `${command}\n__apzur_exit=$?\nprintf "\\n${CWD_SENTINEL}%s\\n" "$PWD"\nexit $__apzur_exit`;
 
     return new Promise((resolvePromise) => {
-      const inner = { command: "/bin/bash", args: ["-lc", wrapped] };
-      const boxed =
-        ctx.config.sandbox && sandboxAvailable()
-          ? wrapInSandbox(inner, [ctx.workspaceRoot, ...ctx.config.allowedDirs, ...toolCacheRoots()])
-          : null;
-      const spec = boxed ?? inner;
+      const spec = sandboxCommand({ command: "/bin/bash", args: ["-lc", wrapped] }, ctx.config, ctx.workspaceRoot);
       const child = spawn(spec.command, spec.args, {
         cwd: runCwd,
         env: scrubbedEnv(),

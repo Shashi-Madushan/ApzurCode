@@ -47,7 +47,7 @@ export async function streamModelResponse(
         arguments: "",
       };
       if (event.id) existing.id = event.id;
-      if (event.name) existing.name += event.name;
+      if (event.name && event.name !== existing.name) existing.name += event.name;
       if (event.argumentsDelta) existing.arguments += event.argumentsDelta;
       toolCallMap.set(event.index, existing);
     } else if (event.type === "usage") {

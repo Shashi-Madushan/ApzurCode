@@ -14,7 +14,7 @@ import { memoryWriteTool } from "./memory-write.ts";
 import type { PermissionEngine } from "./permissions.ts";
 import { readFileTool } from "./read-file.ts";
 import { recallTool } from "./recall.ts";
-import { createSecretRedactionHook, isSensitiveFilePath, type ToolHook, type ToolHookCall } from "./security.ts";
+import { createSecretRedactionHook, isSensitiveTarget, type ToolHook, type ToolHookCall } from "./security.ts";
 import { sharedMemoryTool } from "./shared-memory.ts";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./types.ts";
 import { taskOutputTool, taskTool } from "./task.ts";
@@ -23,7 +23,7 @@ import { webFetchTool } from "./web-fetch.ts";
 import { writeFileTool } from "./write-file.ts";
 
 const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file", "multi_edit"]);
-const FILE_PATH_TOOLS = new Set(["read_file", "write_file", "edit_file", "multi_edit"]);
+const FILE_PATH_TOOLS = new Set(["read_file", "write_file", "edit_file", "multi_edit", "grep"]);
 /** Tools that manage their own timeouts or wait on user/subagent completion. */
 const SELF_MANAGED_TIMEOUT_TOOLS = new Set(["bash", "task", "task_output", "ask_user", "exit_plan_mode"]);
 
@@ -225,7 +225,7 @@ export class ToolRegistry {
         ? `bash(${String(parsedArgs.command ?? "").trim()})`
         : `${name}(${String(parsedArgs.path ?? "*")})`;
 
-    const sensitive = FILE_PATH_TOOLS.has(name) && isSensitiveFilePath(String(parsedArgs.path ?? ""));
+    const sensitive = FILE_PATH_TOOLS.has(name) && isSensitiveTarget(ctx, String(parsedArgs.path ?? ""));
     const verifiedReadOnly = ctx.bashReadOnly === true && name === "bash";
     const perm: { allowed: boolean; reason?: string } = verifiedReadOnly
       ? { allowed: true }

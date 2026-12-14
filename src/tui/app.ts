@@ -5,6 +5,8 @@ import { errorMessage, onProblem, recentProblems, reportProblem, type Problem } 
 import { getProblemLogPath } from "../config/paths.ts";
 import { createExitGuard } from "./exit-guard.ts";
 import { expandCustomCommand, loadCustomCommands } from "../core/custom-commands.ts";
+import { killAllBackground } from "../tools/background.ts";
+import { abortAllBackgroundTasks } from "../tools/task.ts";
 import { connectMcpServers, type McpClient } from "../mcp/client.ts";
 import { EventBus, type AgentEvent } from "../core/events.ts";
 import type { PermissionMode, ProviderModelRef } from "../core/types.ts";
@@ -100,6 +102,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       text: BRAND.welcomeMessage,
     },
   ];
+  if (store.getAllEntries().some((e) => e.type === "user_message")) blocks = replaySessionBlocks(store);
   let input = "";
   let cursorPos = 0;
   let promptHistory: string[] = [];
@@ -674,6 +677,9 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
       process.off("uncaughtException", crash);
       process.off("unhandledRejection", lateRejection);
       clearInterval(spinnerTimer);
+      agent.abort();
+      abortAllBackgroundTasks();
+      killAllBackground();
       process.stdin.removeListener("data", onStdin);
       process.stdout.removeListener("resize", onResize);
       for (const c of mcpClients) c.stop();
@@ -1185,6 +1191,7 @@ export async function runTuiApp(opts: TuiOptions): Promise<void> {
 
     process.stdin.on("data", onStdin);
     process.on("SIGTERM", shutdown);
+    process.on("SIGHUP", shutdown);
 
     screen.enter();
     renderFrame();

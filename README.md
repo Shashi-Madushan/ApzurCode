@@ -217,9 +217,10 @@ Allow or deny rules such as `bash(git status*)` go in `settings.json`.
 ### Guardrails
 
 - **Checkpoints.** Files are snapshotted before every write or edit, so `/rewind` restores them (and removes new ones). In a git repo, changes made by `bash` are restored too.
-- **Bash sandbox.** On by default where available (seatbelt on macOS, bubblewrap on Linux). Writes are limited to the workspace, temp folders and package caches. Network is not limited. Turn it off with `"sandbox": false` in `~/.apzur/settings.json`.
-- **Automatic checks.** After a turn that edited files, the project's checks run (`check`, `typecheck`, `lint`, `test` from `package.json`, or `Cargo.toml` / `go.mod`) and failures go back to the model, at most twice. Set `"verify"` in `~/.apzur/settings.json` to change or disable this.
+- **Bash sandbox.** On by default where available (seatbelt on macOS, bubblewrap on Linux), for foreground and background commands and the automatic checks. Writes are limited to the workspace, temp folders and package caches. Network is not limited. Turn it off with `"sandbox": false` in `~/.apzur/settings.json`.
+- **Automatic checks.** After a turn that edited files, the project's checks run (`check`, `typecheck`, `lint`, `test` from `package.json`, or `Cargo.toml` / `go.mod`) and failures go back to the model, at most twice. If the agent changed the `package.json` scripts, running them needs the same approval as `bash`. Set `"verify"` in `~/.apzur/settings.json` to change or disable this.
 - **Loop guard.** There is no step limit by default. Repeated identical calls or repeated failures add a corrective note, and after 3 notes without progress the turn stops for you. Caps: `limits.agent.maxStepsPerTurn` and `maxTokensPerTurn`.
+- **Secrets.** Reading or searching files such as `.env` or SSH keys asks first, in every mode. Folder searches leave them out and say so. API keys in tool output are redacted.
 - **Hooks** (global settings only): `preToolUse`, `postToolUse`, `userPromptSubmit`, `stop`. Exit code 2 blocks.
 - **Problems** with settings or state files are shown as warnings and logged to `~/.apzur/problems.log`; corrupt files are moved aside, never overwritten.
 
@@ -307,11 +308,11 @@ src/context/         token counting, pruning, compaction
 src/session/         JSONL session store and tree
 src/aidlc/           AI-DLC stages, driver, state and audit
 src/memory/, src/mcp/, src/config/
-tests/unit/, tests/integration/, tests/eval/
+tests/unit/, tests/integration/, tests/tui/, tests/eval/
 ```
 
 ```bash
-bun run check              # typecheck + unit + integration tests
+bun run check              # typecheck + unit, integration and TUI tests
 bun test                   # unit tests
 bun run test:integration   # real agent against a scripted local provider, no keys needed
 bun run eval -- --provider <id> -m <model>   # six small tasks against a real model

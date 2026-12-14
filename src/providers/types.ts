@@ -89,7 +89,7 @@ export type StreamEvent =
   | { type: "tool_call_delta"; index: number; id?: string; name?: string; argumentsDelta: string }
   | { type: "usage"; usage: TokenUsage }
   | { type: "route_reset" }
-  | { type: "done"; finishReason: "stop" | "tool_calls" | "length" | "content_filter" | "error" };
+  | { type: "done"; finishReason: "stop" | "tool_calls" | "length" | "content_filter" | "error" | "incomplete" };
 
 export interface ProvidersFile {
   defaultPrimary: ProviderModelRef;

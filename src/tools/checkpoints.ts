@@ -1,19 +1,29 @@
 import { reportProblem } from "../core/problems.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { ensureDir, getCheckpointsDir } from "../config/paths.ts";
 
 export interface FileSnapshotRecord {
   filePath: string;
   existed: boolean;
   blobHash?: string;
+  /** Permission bits to put back; absent in older manifests. */
+  mode?: number;
   timestamp: string;
 }
 
 export interface CheckpointManifest {
   nodeId: string;
   files: FileSnapshotRecord[];
+}
+
+function canonical(path: string): string {
+  try {
+    return join(realpathSync(dirname(path)), basename(path));
+  } catch {
+    return path;
+  }
 }
 
 export class CheckpointManager {
@@ -42,15 +52,16 @@ export class CheckpointManager {
   }
 
   snapshotFile(nodeId: string, filePath: string): void {
-    this.record(nodeId, filePath, existsSync(filePath) ? readFileSync(filePath) : null);
+    const exists = existsSync(filePath);
+    this.record(nodeId, filePath, exists ? readFileSync(filePath) : null, exists ? statSync(filePath).mode & 0o7777 : undefined);
   }
 
   /** Record a known pre-edit state (bytes, or null when the file did not exist) for a file changed outside the edit tools. */
-  recordPriorState(nodeId: string, filePath: string, bytes: Buffer | null): void {
-    this.record(nodeId, filePath, bytes);
+  recordPriorState(nodeId: string, filePath: string, bytes: Buffer | null, mode?: number): void {
+    this.record(nodeId, filePath, bytes, mode);
   }
 
-  private record(nodeId: string, filePath: string, bytes: Buffer | null): void {
+  private record(nodeId: string, filePath: string, bytes: Buffer | null, mode?: number): void {
     ensureDir(this.blobsDir);
     ensureDir(this.manifestsDir);
 
@@ -74,6 +85,7 @@ export class CheckpointManager {
         filePath,
         existed,
         blobHash,
+        ...(mode !== undefined ? { mode } : {}),
         timestamp: new Date().toISOString(),
       });
       writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
@@ -84,6 +96,26 @@ export class CheckpointManager {
 
   getModifiedFiles(): string[] {
     return Array.from(this.modifiedFilesLedger);
+  }
+
+  /** The file as it was before this session first changed it; undefined when the session never did. */
+  firstVersionOf(filePath: string): { bytes: Buffer | null } | undefined {
+    if (!existsSync(this.manifestsDir)) return undefined;
+    const wanted = canonical(filePath);
+    let first: FileSnapshotRecord | undefined;
+    for (const file of readdirSync(this.manifestsDir)) {
+      try {
+        const manifest = JSON.parse(readFileSync(join(this.manifestsDir, file), "utf8")) as CheckpointManifest;
+        for (const rec of manifest.files) {
+          if (canonical(rec.filePath) === wanted && (!first || rec.timestamp < first.timestamp)) first = rec;
+        }
+      } catch {
+        // restoreLedger already reported unreadable manifests
+      }
+    }
+    if (!first) return undefined;
+    const blob = first.blobHash ? join(this.blobsDir, first.blobHash) : null;
+    return { bytes: blob && existsSync(blob) ? readFileSync(blob) : null };
   }
 
   rewindNode(nodeId: string): { restored: string[]; deleted: string[] } {
@@ -101,6 +133,7 @@ export class CheckpointManager {
         if (existsSync(blobPath)) {
           mkdirSync(dirname(rec.filePath), { recursive: true });
           writeFileSync(rec.filePath, readFileSync(blobPath));
+          if (rec.mode !== undefined) chmodSync(rec.filePath, rec.mode);
           restored.push(rec.filePath);
         }
       } else if (!rec.existed && existsSync(rec.filePath)) {

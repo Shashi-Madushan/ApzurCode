@@ -7,6 +7,14 @@ export class EmptyCompletionError extends Error {
   }
 }
 
+/** The stream stopped without a finish reason or [DONE]. */
+export class IncompleteStreamError extends Error {
+  constructor(message = "The reply ended before the provider finished it") {
+    super(message);
+    this.name = "IncompleteStreamError";
+  }
+}
+
 export class RouteExhaustedError extends Error {
   readonly retryInMs?: number;
   readonly attempts: AttemptRecord[];

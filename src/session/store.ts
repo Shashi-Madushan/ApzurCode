@@ -43,6 +43,8 @@ export class SessionStore {
   private leafId: string | null = null;
 
   private persist: boolean;
+  /** The last write was cut short; the next entry must start on its own line. */
+  private needsNewline = false;
 
   constructor(workspaceRoot: string, sessionId?: string, opts: { persist?: boolean } = {}) {
     this.persist = opts.persist !== false;
@@ -64,6 +66,7 @@ export class SessionStore {
     const raw = readFileSync(this.filePath, "utf8");
     const lines = raw.split(/\r?\n/);
     let skipped = 0;
+    this.needsNewline = raw.length > 0 && !raw.endsWith("\n");
     let lastIndex = lines.length - 1;
     while (lastIndex > 0 && !lines[lastIndex]!.trim()) lastIndex--;
     for (const [index, line] of lines.entries()) {
@@ -72,6 +75,8 @@ export class SessionStore {
       try {
         const entry = JSON.parse(trimmed) as SessionEntry;
         if (entry && typeof entry.id === "string") {
+          // If the parent's line was lost, link to the entry before it instead of dropping all earlier history.
+          if (entry.parentId && !this.entries.has(entry.parentId)) entry.parentId = this.leafId;
           this.entries.set(entry.id, entry);
           this.orderedIds.push(entry.id);
           this.leafId = entry.id;
@@ -92,7 +97,10 @@ export class SessionStore {
       payload,
       ...(usage ? { usage } : {}),
     };
-    if (this.persist) appendFileSync(this.filePath, JSON.stringify(entry) + "\n", "utf8");
+    if (this.persist) {
+      appendFileSync(this.filePath, `${this.needsNewline ? "\n" : ""}${JSON.stringify(entry)}\n`, "utf8");
+      this.needsNewline = false;
+    }
     this.entries.set(entry.id, entry);
     this.orderedIds.push(entry.id);
     this.leafId = entry.id;

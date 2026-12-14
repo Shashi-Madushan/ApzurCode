@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import type { ToolExecutionContext, ToolResult } from "./types.ts";
 
 export interface ToolHookCall {
@@ -39,6 +39,11 @@ export function isSensitiveFilePath(rawPath: string | undefined): boolean {
   if (!trimmed) return false;
   if (SENSITIVE_BASENAMES.has(basename(trimmed).toLowerCase())) return true;
   return SENSITIVE_PATH_RE.test(trimmed);
+}
+
+/** Also catches a plain name reached from inside a sensitive folder, e.g. `config` while in `.ssh`. */
+export function isSensitiveTarget(ctx: Pick<ToolExecutionContext, "cwd" | "workspaceRoot">, rawPath: string): boolean {
+  return isSensitiveFilePath(rawPath) || isSensitiveFilePath(relative(ctx.workspaceRoot, resolve(ctx.cwd, rawPath)));
 }
 
 // `sk-` must start a token, or it matches inside ordinary kebab-case words ("task-…", "disk-…").

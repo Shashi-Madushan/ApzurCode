@@ -61,10 +61,12 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   };
   let cachedTokens = 0;
   let totalTokens = 0;
+  const warnings: string[] = [];
   const toolLog: Array<{ name: string; ok: boolean; durationMs: number }> = [];
 
   events.subscribe((ev) => {
     if (ev.type === "error") hadError = true;
+    if (ev.type === "warning") warnings.push(ev.message);
     if (ev.type === "usage") {
       totalTokens += ev.usage.promptTokens + ev.usage.completionTokens;
       cachedTokens += ev.usage.cachedTokens ?? 0;
@@ -96,6 +98,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
 
   const mcp = await connectMcpServers(config.mcpServers, params.workspaceRoot);
   for (const t of mcp.tools) tools.register(t);
+  for (const e of mcp.errors) process.stderr.write(`Warning [mcp]: server ${e}\n`);
 
   let sessionId = params.sessionId;
   if (!sessionId && params.continueLast) sessionId = SessionStore.listSessions(params.workspaceRoot)[0]?.sessionId;
@@ -146,7 +149,7 @@ export async function runHeadlessPrompt(params: HeadlessPromptOptions): Promise<
   if (params.outputFormat === "json") {
     process.stdout.write(
       JSON.stringify(
-        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, cachedTokens, tools: toolLog, routes: router.getTrace(), error: hadError, ...(aidlcOutcome ? { aidlc: aidlcOutcome } : {}) },
+        { sessionId: store.sessionId, finalText: result.finalText, steps: result.steps, totalTokens, cachedTokens, tools: toolLog, routes: router.getTrace(), error: hadError, warnings, ...(aidlcOutcome ? { aidlc: aidlcOutcome } : {}) },
         null,
         2
       ) + "\n"

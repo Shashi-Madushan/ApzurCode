@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createDefaultConfig } from "../../src/config/settings.ts";
 import { PermissionEngine } from "../../src/tools/permissions.ts";
 import { isSensitiveFilePath, redactSecrets } from "../../src/tools/security.ts";
@@ -175,34 +174,3 @@ describe("permission messages and env templates", () => {
     expect((await engine.check(bash, "npm run deploy")).reason).not.toContain("--allow");
   });
 });
-
-// Bun.Terminal (a pseudo-terminal) needs Bun 1.3.5+ on macOS or Linux.
-test.skipIf(!("Terminal" in Bun))("pressing Ctrl+C twice ends the TUI process", async () => {
-  const home = mkdtempSync(join(tmpdir(), "azcode-tui-"));
-  let screen = "";
-  const decoder = new TextDecoder();
-  const proc = Bun.spawn([process.execPath, "run", resolve(import.meta.dir, "../../bin/azcode.ts")], {
-    cwd: home,
-    env: { ...process.env, APZUR_HOME: home, TERM: "xterm-256color" },
-    terminal: { cols: 120, rows: 40, data: (_t, chunk) => void (screen += decoder.decode(chunk, { stream: true })) },
-  });
-  const waitFor = async (text: string) => {
-    const end = Date.now() + 8000;
-    while (!screen.includes(text)) {
-      if (Date.now() > end) throw new Error(`TUI never showed "${text}"`);
-      await Bun.sleep(25);
-    }
-  };
-  try {
-    await waitFor("Ctrl+C twice");
-    proc.terminal!.write("\x03");
-    await waitFor("again to exit");
-    proc.terminal!.write("\x03");
-    await waitFor("Session saved");
-    expect(await Promise.race([proc.exited, Bun.sleep(4000).then(() => "still running")])).toBe(0);
-  } finally {
-    proc.kill("SIGKILL");
-    proc.terminal?.close();
-    rmSync(home, { recursive: true, force: true });
-  }
-}, 25_000);

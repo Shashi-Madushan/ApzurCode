@@ -57,6 +57,8 @@ export function startFakeProvider(script: Script): FakeProvider {
   const requests: RecordedRequest[] = [];
   const server = Bun.serve({
     port: 0,
+    // On all interfaces, the port could be one that another program already holds on 127.0.0.1.
+    hostname: "127.0.0.1",
     async fetch(req) {
       const url = new URL(req.url);
       if (!url.pathname.endsWith("/chat/completions")) return new Response("{}", { status: 404 });

@@ -3,7 +3,9 @@ import { isAbsolute, resolve, sep } from "node:path";
 const SHELL_METACHARS = /[;&|<>`$()\r\n\\]/;
 const READ_ONLY_COMMANDS = new Set(["ls", "pwd", "cat", "head", "tail", "wc", "which", "echo", "rg", "find", "git"]);
 const FIND_DANGEROUS = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
-const RG_DANGEROUS = /^--(pre|pre-glob|hostname-bin|search-zip)\b|^-z$/;
+// --hidden and the ignore overrides would let a folder search read .env files.
+const RG_DANGEROUS = /^--(pre|pre-glob|hostname-bin|search-zip|hidden|no-ignore|unrestricted)\b|^-[a-zA-Z]*[zu.]/;
+const PRINTS_CONTENT = new Set(["cat", "head", "tail", "rg"]);
 const GIT_READ_ONLY = new Set(["status", "diff", "log", "show", "branch", "rev-parse", "ls-files", "blame"]);
 const GIT_BRANCH_SAFE = new Set(["-a", "-r", "-v", "-vv", "--list", "--show-current", "--all", "--remotes"]);
 const GIT_DANGEROUS_FLAG = /^(-c|--output|--output=.*|--ext-diff|--exec-path.*|--git-dir.*|--work-tree.*|-C)$/;
@@ -45,6 +47,9 @@ export function isSafeReadOnlyBash(rawCommand: string | undefined, workspaceRoot
 
   if (bin === "find" && args.some((a) => FIND_DANGEROUS.test(a))) return false;
   if (bin === "rg" && args.some((a) => RG_DANGEROUS.test(a))) return false;
+
+  // The shell expands these after this check, so `cat .e*` could name a secret.
+  if (PRINTS_CONTENT.has(bin) && args.some((a) => /[*?[{]/.test(a))) return false;
 
   if (bin === "git") {
     const sub = args.find((a) => !a.startsWith("-"));

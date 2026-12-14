@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { SpawnSpec } from "./sandbox.ts";
 import { scrubbedEnv } from "./shell-env.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -15,9 +16,10 @@ const MAX_BUFFER_CHARS = 200_000;
 const processes = new Map<string, BackgroundProcess>();
 let counter = 0;
 
-export function startBackground(command: string, cwd: string): string {
+/** `spec` is what runs (normally sandboxed); `command` is the text shown to the user. */
+export function startBackground(spec: SpawnSpec, command: string, cwd: string): string {
   const id = `bg_${++counter}`;
-  const child = spawn("/bin/bash", ["-lc", command], { cwd, env: scrubbedEnv(), detached: true });
+  const child = spawn(spec.command, spec.args, { cwd, env: scrubbedEnv(), detached: true });
   const entry: BackgroundProcess = { child, command, output: "", readOffset: 0, exitCode: null, startedAt: Date.now() };
   const onData = (chunk: Buffer) => {
     entry.output += chunk.toString("utf8");

@@ -2,7 +2,7 @@ import { DEFAULT_LIMITS } from "../config/limits.ts";
 import { estimateMessageTokens, estimateToolSchemaTokens } from "../context/token-counter.ts";
 import type { EventBus } from "../core/events.ts";
 import type { ProviderModelRef } from "../core/types.ts";
-import { classifyError, EmptyCompletionError, RouteExhaustedError, type AttemptRecord } from "./health.ts";
+import { classifyError, EmptyCompletionError, IncompleteStreamError, RouteExhaustedError, type AttemptRecord } from "./health.ts";
 import { Ledger, targetId, type RouteTarget } from "./ledger.ts";
 import { rescueToolCalls } from "./normalize/tool-rescue.ts";
 import { isAutoRef, RoutePlanner, type Candidate, type RouteNeeds } from "./planner.ts";
@@ -69,6 +69,8 @@ export class ModelRouter {
   private planner: RoutePlanner;
   private pendingBreaks = new Map<string, "full" | "low">();
   private trace: AttemptRecord[] = [];
+  /** Routes whose streams end without a finish reason or [DONE] even on a retry. */
+  private neverSignalsEnd = new Set<string>();
   private servedBy = new Map<string, string>();
   private cacheStats = new Map<string, { prompt: number; cached: number }>();
 
@@ -198,6 +200,7 @@ export class ModelRouter {
         let dialect: SchemaDialect | undefined;
         let toolMode: ToolMode = c.toolMode;
         let schemaRetried = false;
+        let incompleteRetried = false;
         let attempt = 0;
         let moveOn = false;
 
@@ -260,6 +263,14 @@ export class ModelRouter {
             }
             if (timer) clearTimeout(timer);
 
+            if (finish !== "incomplete") this.neverSignalsEnd.delete(id);
+            else if (!this.neverSignalsEnd.has(id)) {
+              if (!incompleteRetried) throw new IncompleteStreamError();
+              // Twice in a row: this server probably never sends an end marker, so stop retrying it.
+              this.neverSignalsEnd.add(id);
+              this.events.emit({ type: "warning", message: `${id} ended its reply without a finish signal; the answer may be cut off.` });
+            }
+
             if (!contentSeen && finish !== "length") {
               const more = plan.candidates.slice(candIdx + 1).some((x) => this.ledger.check(x.target, x.limits, needs.estTokens).ok);
               if (more) throw new EmptyCompletionError();
@@ -287,6 +298,12 @@ export class ModelRouter {
             const rec: AttemptRecord = { target: id, outcome: "failed", reason: `${cls.kind}: ${cls.message.slice(0, 160)}`, startMs: attemptStart - started, durationMs: Date.now() - attemptStart };
             attempts.push(rec);
             this.record(rec);
+
+            if (effective instanceof IncompleteStreamError) {
+              incompleteRetried = true;
+              this.events.emit({ type: "warning", message: `${id}: the reply was cut off; asking again.` });
+              continue;
+            }
 
             const local = Boolean(c.provider.local);
             const accountWide = Boolean(c.provider.rateLimits && Object.keys(c.provider.rateLimits).length > 0);

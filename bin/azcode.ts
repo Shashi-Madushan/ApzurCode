@@ -7,6 +7,7 @@ import { EventBus } from "../src/core/events.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { ModelRouter } from "../src/providers/router.ts";
 import { formatRouterStatus } from "../src/providers/status.ts";
+import { SessionStore } from "../src/session/store.ts";
 import { runTuiApp } from "../src/tui/app.ts";
 
 const PERMISSION_MODES: PermissionMode[] = ["plan", "manual", "accept-edits", "auto"];
@@ -187,6 +188,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  if (sessionId && !SessionStore.listSessions(workspaceRoot).some((s) => s.sessionId === sessionId)) {
+    usageError(`No session "${sessionId}" in this folder. Use -c to resume the latest one, or /sessions in the TUI to see them all.`);
+  }
+
   if (prompt) {
     const code = await runHeadlessPrompt({
       workspaceRoot,
@@ -218,6 +223,8 @@ async function main(): Promise<void> {
     modelOverride,
     permissionModeOverride,
   });
+  // A child process or open request must not keep the closed app alive.
+  process.exit(0);
 }
 
 main().catch((err) => {

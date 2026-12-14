@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { createIgnoreMatcher } from "../config/ignore.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
 import { hasRipgrep, runRipgrep } from "./rg.ts";
+import { isSensitiveFilePath, isSensitiveTarget } from "./security.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export const grepTool: ToolDefinition = {
@@ -36,6 +37,16 @@ export const grepTool: ToolDefinition = {
     const { grepDefaultLimit, grepMaxLimit, grepMaxFileBytes, grepMaxLineChars } = ctx.config.limits.tools;
     const limit = Math.max(1, Math.min(grepMaxLimit, Number(args.limit ?? grepDefaultLimit) || grepDefaultLimit));
     const matches: string[] = [];
+    // Naming a sensitive path asked for approval already; a folder search must not read one on the side.
+    const allowSensitive = isSensitiveTarget(ctx, String(args.path ?? "."));
+    const hidden = new Set<string>();
+    const isHidden = (file: string): boolean => {
+      if (allowSensitive || !isSensitiveFilePath(relative(target, resolve(ctx.cwd, file)))) return false;
+      hidden.add(file);
+      return true;
+    };
+    const hiddenNote = () =>
+      hidden.size > 0 ? `\n[Matches in ${hidden.size} sensitive file(s) are not shown: ${Array.from(hidden).slice(0, 5).join(", ")}. Name the file in path to ask for approval.]` : "";
 
     if (hasRipgrep()) {
       const rgArgs = [
@@ -43,6 +54,7 @@ export const grepTool: ToolDefinition = {
         "--no-heading",
         "--color=never",
         "--with-filename",
+        "--null",
         "--max-columns",
         String(grepMaxLineChars),
         "--max-columns-preview",
@@ -54,11 +66,16 @@ export const grepTool: ToolDefinition = {
         "--",
         target,
       ];
-      const rg = await runRipgrep(rgArgs, ctx.cwd, limit, ctx.signal);
+      const rg = await runRipgrep(rgArgs, ctx.cwd, limit, ctx.signal, (line) => {
+        const end = line.indexOf("\0");
+        if (end === -1) return line;
+        const file = line.slice(0, end);
+        return isHidden(file) ? null : `${file}:${line.slice(end + 1)}`;
+      });
       if (!rg.failed) {
-        if (rg.lines.length === 0) return { ok: true, output: `No matches for /${patternStr}/ in ${target}.` };
+        if (rg.lines.length === 0) return { ok: true, output: `No matches for /${patternStr}/ in ${target}.${hiddenNote()}` };
         const suffix = rg.truncated ? `\n... [Capped at ${limit} matches]` : "";
-        return { ok: true, output: rg.lines.join("\n") + suffix };
+        return { ok: true, output: rg.lines.join("\n") + suffix + hiddenNote() };
       }
     }
 
@@ -79,6 +96,7 @@ export const grepTool: ToolDefinition = {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
         if (regex.test(line)) {
+          if (isHidden(filePath)) return;
           const clipped = line.length > grepMaxLineChars ? `${line.slice(0, grepMaxLineChars)}...` : line;
           matches.push(`${rel}:${i + 1}:${clipped}`);
           if (matches.length >= limit) return;
@@ -119,9 +137,9 @@ export const grepTool: ToolDefinition = {
     }
 
     if (matches.length === 0) {
-      return { ok: true, output: `No matches for /${patternStr}/ in ${target}.` };
+      return { ok: true, output: `No matches for /${patternStr}/ in ${target}.${hiddenNote()}` };
     }
     const suffix = matches.length >= limit ? `\n... [Capped at ${limit} matches]` : "";
-    return { ok: true, output: matches.join("\n") + suffix };
+    return { ok: true, output: matches.join("\n") + suffix + hiddenNote() };
   },
 };

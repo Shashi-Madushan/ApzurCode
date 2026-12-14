@@ -1,6 +1,7 @@
-import type { StreamEvent } from "./types.ts";
+import { ProviderHttpError, type StreamEvent } from "./types.ts";
 
 interface RawSSEChunk {
+  error?: { message?: string; code?: number | string; type?: string; status?: number } | string | null;
   choices?: Array<{
     delta?: {
       content?: string | null;
@@ -92,6 +93,62 @@ export class ThinkTagSplitter {
   }
 }
 
+type RawToolCall = NonNullable<NonNullable<NonNullable<RawSSEChunk["choices"]>[number]["delta"]>["tool_calls"]>[number];
+
+/**
+ * Gives every tool call its own slot. Some providers leave `index` out, or send 0 for each of
+ * several parallel calls; trusting it would join those calls into one.
+ */
+class ToolCallSlots {
+  private slots: Array<{ key: number | undefined; id?: string; name: string; args: string }> = [];
+
+  private find(tc: RawToolCall): number {
+    for (let i = this.slots.length - 1; i >= 0; i--) {
+      if (tc.id && this.slots[i]!.id === tc.id) return i;
+    }
+    for (let i = this.slots.length - 1; i >= 0; i--) {
+      if (tc.index === undefined || tc.index === null || this.slots[i]!.key === tc.index) return i;
+    }
+    return -1;
+  }
+
+  private startsNewCall(slot: { id?: string; name: string; args: string }, tc: RawToolCall): boolean {
+    if (!tc.function?.name || !slot.name) return false;
+    let complete = slot.args.trim() === "";
+    if (!complete) {
+      try {
+        JSON.parse(slot.args);
+        complete = true;
+      } catch {
+        return false;
+      }
+    }
+    if (tc.id) return slot.id !== undefined && slot.id !== tc.id;
+    return tc.index == null && slot.args !== "" && Boolean(tc.function.arguments);
+  }
+
+  assign(tc: RawToolCall): number {
+    let at = this.find(tc);
+    if (at === -1 || this.startsNewCall(this.slots[at]!, tc)) {
+      this.slots.push({ key: tc.index, name: "", args: "" });
+      at = this.slots.length - 1;
+    }
+    const slot = this.slots[at]!;
+    slot.id ??= tc.id;
+    slot.name ||= tc.function?.name ?? "";
+    slot.args += tc.function?.arguments ?? "";
+    return at;
+  }
+}
+
+function streamError(error: NonNullable<RawSSEChunk["error"]>): ProviderHttpError {
+  const detail = typeof error === "string" ? { message: error } : error;
+  const message = detail.message ?? JSON.stringify(error);
+  const code = [detail.code, detail.status].map(Number).find((n) => n >= 400 && n <= 599);
+  const overflow = /(context_length_exceeded|maximum context length|too many tokens|exceeds.*context)/i.test(JSON.stringify(error));
+  return new ProviderHttpError(`Provider error during the reply: ${message.slice(0, 300)}`, code ?? (overflow ? 400 : 502), JSON.stringify(error), undefined, overflow);
+}
+
 export async function* parseOpenAISSEStream(
   body: ReadableStream<Uint8Array>
 ): AsyncGenerator<StreamEvent> {
@@ -100,15 +157,19 @@ export async function* parseOpenAISSEStream(
   const thinkSplitter = new ThinkTagSplitter();
   let lineBuffer = "";
   let finishReason: "stop" | "tool_calls" | "length" | "content_filter" | "error" = "stop";
+  let sawFinish = false;
+  let ended = false;
+  const toolSlots = new ToolCallSlots();
 
   try {
-    while (true) {
+    while (!ended) {
       const { value, done } = await reader.read();
-      if (done) break;
-      lineBuffer += decoder.decode(value, { stream: true });
+      ended = done;
+      lineBuffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
 
       const lines = lineBuffer.split(/\r?\n/);
-      lineBuffer = lines.pop() ?? "";
+      // The last line may be incomplete, unless the stream is over.
+      lineBuffer = done ? "" : (lines.pop() ?? "");
 
       for (const rawLine of lines) {
         const line = rawLine.trim();
@@ -128,6 +189,7 @@ export async function* parseOpenAISSEStream(
         } catch {
           continue; // Ignore malformed heartbeat chunks
         }
+        if (parsed?.error) throw streamError(parsed.error);
 
         if (parsed.usage && (parsed.usage.prompt_tokens !== undefined || parsed.usage.completion_tokens !== undefined)) {
           yield {
@@ -160,7 +222,7 @@ export async function* parseOpenAISSEStream(
             for (const tc of delta.tool_calls) {
               yield {
                 type: "tool_call_delta",
-                index: tc.index ?? 0,
+                index: toolSlots.assign(tc),
                 id: tc.id,
                 name: tc.function?.name,
                 argumentsDelta: tc.function?.arguments ?? "",
@@ -170,6 +232,7 @@ export async function* parseOpenAISSEStream(
         }
 
         if (choice.finish_reason) {
+          sawFinish = true;
           const fr = choice.finish_reason;
           if (fr === "tool_calls" || fr === "function_call") finishReason = "tool_calls";
           else if (fr === "length") finishReason = "length";
@@ -180,7 +243,8 @@ export async function* parseOpenAISSEStream(
     }
 
     for (const ev of thinkSplitter.flush()) yield ev;
-    yield { type: "done", finishReason };
+    // Neither a finish reason nor [DONE]: the connection was probably lost partway.
+    yield { type: "done", finishReason: sawFinish ? finishReason : "incomplete" };
   } finally {
     reader.releaseLock();
   }

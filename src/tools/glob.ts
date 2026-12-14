@@ -4,21 +4,49 @@ import { createIgnoreMatcher } from "../config/ignore.ts";
 import { resolveWorkspacePath } from "./path-guard.ts";
 import type { ToolDefinition } from "./types.ts";
 
-function globToRegex(pattern: string): RegExp {
+/** Index of the `}` closing the brace at `open`, when the group has a top-level comma; otherwise -1. */
+function braceGroupEnd(pattern: string, open: number): number {
+  let depth = 0;
+  let comma = false;
+  for (let i = open; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "{") depth++;
+    else if (ch === "," && depth === 1) comma = true;
+    else if (ch === "}" && --depth === 0) return comma ? i : -1;
+  }
+  return -1;
+}
+
+export function globToRegex(rawPattern: string): RegExp {
+  const pattern = rawPattern.replace(/^\.\//, "");
+  const groupEnds: number[] = [];
   let regex = "^";
   let i = 0;
   while (i < pattern.length) {
     const ch = pattern[i]!;
     if (ch === "*") {
       if (pattern[i + 1] === "*") {
-        regex += ".*";
-        i += pattern[i + 2] === "/" ? 3 : 2;
+        // `**/` matches whole folders (or none), so src/**/foo.ts must not match src/xfoo.ts.
+        const wholeFolders = pattern[i + 2] === "/" && (i === 0 || "/{,".includes(pattern[i - 1]!));
+        regex += wholeFolders ? "(?:.*/)?" : ".*";
+        i += wholeFolders ? 3 : 2;
       } else {
         regex += "[^/]*";
         i++;
       }
     } else if (ch === "?") {
       regex += "[^/]";
+      i++;
+    } else if (ch === "{" && braceGroupEnd(pattern, i) !== -1) {
+      groupEnds.push(braceGroupEnd(pattern, i));
+      regex += "(?:";
+      i++;
+    } else if (ch === "," && groupEnds.length > 0) {
+      regex += "|";
+      i++;
+    } else if (ch === "}" && groupEnds[groupEnds.length - 1] === i) {
+      groupEnds.pop();
+      regex += ")";
       i++;
     } else if ("/.+^${}()|[]\\".includes(ch)) {
       regex += `\\${ch}`;

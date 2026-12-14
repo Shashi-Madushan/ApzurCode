@@ -23,13 +23,25 @@ function gitBytes(cwd: string, args: string[]): Buffer | null {
 }
 
 function dirtyFiles(root: string): Set<string> | null {
-  const out = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+  const out = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]);
   if (out === null) return null;
   const files = new Set<string>();
   for (const entry of out.split("\0")) {
     if (entry.length > 3) files.add(entry.slice(3));
   }
   return files.size > MAX_FILES ? null : files;
+}
+
+type HeadEntry = { kind: "file"; mode: number } | { kind: "absent" } | { kind: "unknown" };
+
+/** What HEAD holds at `rel`. "unknown" covers git failures, symlinks and submodules, which cannot be restored safely. */
+function headEntry(root: string, rel: string, hasHead: boolean): HeadEntry {
+  if (!hasHead) return { kind: "absent" };
+  const out = git(root, ["ls-tree", "-z", "HEAD", "--", rel]);
+  if (out === null) return { kind: "unknown" };
+  if (!out) return { kind: "absent" };
+  const gitMode = out.split(" ")[0];
+  return gitMode === "100644" ? { kind: "file", mode: 0o644 } : gitMode === "100755" ? { kind: "file", mode: 0o755 } : { kind: "unknown" };
 }
 
 function safeRead(path: string): Buffer | null {
@@ -49,6 +61,7 @@ export function beginBashCheckpoint(ctx: ToolExecutionContext): () => void {
   const root = git(ctx.workspaceRoot, ["rev-parse", "--show-toplevel"])?.trim();
   const before = root ? dirtyFiles(root) : null;
   if (!root || !before) return () => undefined;
+  const hasHead = git(root, ["rev-parse", "--verify", "-q", "HEAD"]) !== null;
   for (const rel of before) {
     const abs = join(root, rel);
     const bytes = safeRead(abs);
@@ -60,7 +73,14 @@ export function beginBashCheckpoint(ctx: ToolExecutionContext): () => void {
     for (const rel of after) {
       if (before.has(rel)) continue;
       const abs = join(root, rel);
-      ctx.checkpoints.recordPriorState(ctx.sessionNodeId, abs, gitBytes(root, ["show", `HEAD:${rel}`]));
+      const head = headEntry(root, rel, hasHead);
+      if (head.kind === "absent") {
+        ctx.checkpoints.recordPriorState(ctx.sessionNodeId, abs, null);
+      } else if (head.kind === "file") {
+        // A failed read must not be recorded as "did not exist", or /rewind would delete the file.
+        const bytes = gitBytes(root, ["show", `HEAD:${rel}`]);
+        if (bytes) ctx.checkpoints.recordPriorState(ctx.sessionNodeId, abs, bytes, head.mode);
+      }
     }
   };
 }

@@ -15,7 +15,7 @@ export interface RgResult {
   failed: boolean;
 }
 
-export function runRipgrep(args: string[], cwd: string, limit: number, signal: AbortSignal): Promise<RgResult> {
+export function runRipgrep(args: string[], cwd: string, limit: number, signal: AbortSignal, mapLine: (line: string) => string | null = (l) => l): Promise<RgResult> {
   return new Promise((resolve) => {
     const child = spawn("rg", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
     const lines: string[] = [];
@@ -29,7 +29,9 @@ export function runRipgrep(args: string[], cwd: string, limit: number, signal: A
       pending += chunk.toString("utf8");
       const parts = pending.split("\n");
       pending = parts.pop() ?? "";
-      for (const line of parts) {
+      for (const raw of parts) {
+        const line = mapLine(raw);
+        if (line === null) continue;
         if (lines.length >= limit) {
           truncated = true;
           child.kill("SIGKILL");
@@ -41,7 +43,8 @@ export function runRipgrep(args: string[], cwd: string, limit: number, signal: A
     child.on("error", () => resolve({ lines, truncated, failed: true }));
     child.on("close", (code) => {
       signal.removeEventListener("abort", onAbort);
-      if (pending && lines.length < limit) lines.push(pending);
+      const last = pending ? mapLine(pending) : null;
+      if (last !== null && lines.length < limit) lines.push(last);
       resolve({ lines, truncated, failed: !truncated && code !== 0 && code !== 1 });
     });
   });

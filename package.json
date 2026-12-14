@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:integration": "bun test tests/integration",
-    "check": "tsc --noEmit && bun test tests/unit tests/integration",
+    "check": "tsc --noEmit && bun test tests/unit tests/integration && bun test tests/tui",
     "eval": "bun run tests/eval/run.ts"
   },
   "engines": {
