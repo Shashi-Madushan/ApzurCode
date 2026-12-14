@@ -76,6 +76,10 @@ export interface AgentConfig {
   permissions: {
     allow: string[];
     deny: string[];
+    /** Tool names or globs (or "*") that always require explicit human approval. */
+    requireApproval: string[];
+    /** Milliseconds before an unanswered approval prompt fails closed (0 disables timeout). */
+    approvalTimeoutMs: number;
   };
   bash: {
     defaultTimeoutMs: number;

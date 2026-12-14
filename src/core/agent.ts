@@ -19,8 +19,8 @@ import { SessionStore } from "../session/store.ts";
 import { reconstructActiveMessages } from "../session/tree.ts";
 import type { CheckpointManager } from "../tools/checkpoints.ts";
 import type { PermissionEngine } from "../tools/permissions.ts";
-import type { ToolRegistry } from "../tools/registry.ts";
-import type { SubAgentOutcome, ToolDefinition } from "../tools/types.ts";
+import type { ToolGateResult, ToolRegistry } from "../tools/registry.ts";
+import type { SubAgentOutcome, ToolDefinition, ToolExecutionContext, ToolResult } from "../tools/types.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EventBus } from "./events.ts";
@@ -672,100 +672,92 @@ export class Agent {
           break;
         }
 
-        const hasMutating = toolCalls.some((tc) => this.deps.tools.get(tc.name)?.mutating !== false);
-        let madeProgress = false;
-
-        const runOneTool = async (tc: ToolCall) => {
-          const start = Date.now();
-          events.emit({ type: "tool_call_start", toolCall: tc });
-          let parsedArgs: Record<string, unknown> = {};
-          try {
-            parsedArgs = tc.arguments.trim() ? (JSON.parse(tc.arguments) as Record<string, unknown>) : {};
-          } catch {
-            parsedArgs = {};
-          }
-
-          if (controller.signal.aborted) {
-            const cancelled = { ok: false, output: "[Cancelled by user]" };
+        // Pending Tool-Result Invariant: if token budget was exhausted on this model turn,
+        // still record an error tool_result for every pending tool call so history stays valid.
+        if (tokenBudget > 0 && turnTokens + this.childTokens >= tokenBudget) {
+          for (const tc of toolCalls) {
+            const msg = "Not run: token budget exhausted.";
+            events.emit({ type: "tool_call_start", toolCall: tc });
             store.append("tool_result", {
               toolCallId: tc.id,
               toolName: tc.name,
-              content: cancelled.output,
+              content: msg,
               isError: true,
-              args: parsedArgs,
+              args: {},
             });
-            events.emit({ type: "tool_call_end", toolCall: tc, ok: false, output: cancelled.output, durationMs: 0 });
-            return;
+            events.emit({ type: "tool_call_end", toolCall: tc, ok: false, output: msg, durationMs: 0 });
           }
+          events.emit({ type: "warning", message: `Token budget for this turn reached (${turnTokens + this.childTokens}/${tokenBudget}). Send another message to continue.` });
+          break;
+        }
 
-          const attributionId = this.options.attributionNodeId ?? assistantNode.id;
-          const canSpawn = this.depth < config.limits.agent.maxSubAgentDepth;
-          const result = await this.deps.tools.execute(
-            tc.name,
-            tc.arguments,
-            {
-              workspaceRoot: config.workspaceRoot,
-              cwd: this.cwd,
-              setCwd: (next) => {
-                this.cwd = next;
-              },
-              config,
-              checkpoints: this.deps.checkpoints,
-              sessionNodeId: attributionId,
-              sessionId: store.sessionId,
-              signal: controller.signal,
-              onOutputDelta: (chunk) => {
-                events.emit({ type: "tool_output_delta", toolCallId: tc.id, chunk });
-              },
-              fileState: this.fileState,
-              agentName: this.depth > 0 ? this.name : undefined,
-              askUser: this.depth === 0 ? this.deps.askUser : undefined,
-              getPermissionMode: () => this.deps.permissions.getMode(),
-              setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
-              sharedMemory: this.deps.shared,
-              todos: this.todoState,
-              writeScope: this.getWriteScope() ?? undefined,
-              bashReadOnly: this.getBashReadOnly() || undefined,
-              spawnSubAgent: canSpawn
-                ? async (req) => {
-                    let wt: Worktree | undefined;
-                    try {
-                      if (req.isolation === "worktree") {
-                        wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
-                      }
-                      const childType = req.subagentType ?? "explore";
-                      if (!wt && childType !== "reviewer" && this.deps.profiles!.get(childType)?.tools !== "readonly") this.editedThisTurn = true;
-                      const res = await this.spawn(req.subagentType ?? "explore", {
-                        description: req.description,
-                        attributionNodeId: attributionId,
-                        ...(wt ? { workspaceRoot: wt.path, cwd: wt.path } : {}),
-                      }).run(req.prompt, req.signal ?? controller.signal);
-                      const outcome = wt ? await finishWorktree(wt) : undefined;
-                      return outcome ? { ...res, worktree: outcome.summary } : res;
-                    } catch (err) {
-                      if (wt) await finishWorktree(wt).catch(() => undefined);
-                      return {
-                        ok: false,
-                        finalText: "",
-                        steps: 0,
-                        totalTokens: 0,
-                        aborted: false,
-                        error: err instanceof Error ? err.message : String(err),
-                      };
-                    }
+        let madeProgress = false;
+        const attributionId = this.options.attributionNodeId ?? assistantNode.id;
+        const canSpawn = this.depth < config.limits.agent.maxSubAgentDepth;
+
+        const buildToolCtx = (tc: ToolCall): ToolExecutionContext => ({
+          workspaceRoot: config.workspaceRoot,
+          cwd: this.cwd,
+          setCwd: (next) => {
+            this.cwd = next;
+          },
+          config,
+          checkpoints: this.deps.checkpoints,
+          sessionNodeId: attributionId,
+          sessionId: store.sessionId,
+          toolCallId: tc.id,
+          events,
+          signal: controller.signal,
+          onOutputDelta: (chunk) => {
+            events.emit({ type: "tool_output_delta", toolCallId: tc.id, chunk });
+          },
+          fileState: this.fileState,
+          agentName: this.depth > 0 ? this.name : undefined,
+          askUser: this.depth === 0 ? this.deps.askUser : undefined,
+          getPermissionMode: () => this.deps.permissions.getMode(),
+          setPermissionMode: (mode) => this.deps.permissions.setMode(mode),
+          sharedMemory: this.deps.shared,
+          todos: this.todoState,
+          writeScope: this.getWriteScope() ?? undefined,
+          bashReadOnly: this.getBashReadOnly() || undefined,
+          spawnSubAgent: canSpawn
+            ? async (req) => {
+                let wt: Worktree | undefined;
+                try {
+                  if (req.isolation === "worktree") {
+                    wt = await createWorktree(config.workspaceRoot, `agent-${Date.now().toString(36)}`);
                   }
-                : undefined,
-            },
-            this.deps.permissions
-          );
+                  const childType = req.subagentType ?? "explore";
+                  if (!wt && childType !== "reviewer" && this.deps.profiles!.get(childType)?.tools !== "readonly") this.editedThisTurn = true;
+                  const res = await this.spawn(req.subagentType ?? "explore", {
+                    description: req.description,
+                    attributionNodeId: attributionId,
+                    ...(wt ? { workspaceRoot: wt.path, cwd: wt.path } : {}),
+                  }).run(req.prompt, req.signal ?? controller.signal);
+                  const outcome = wt ? await finishWorktree(wt) : undefined;
+                  return outcome ? { ...res, worktree: outcome.summary } : res;
+                } catch (err) {
+                  if (wt) await finishWorktree(wt).catch(() => undefined);
+                  return {
+                    ok: false,
+                    finalText: "",
+                    steps: 0,
+                    totalTokens: 0,
+                    aborted: false,
+                    error: err instanceof Error ? err.message : String(err),
+                  };
+                }
+              }
+            : undefined,
+        });
 
+        const finalizeToolCall = (tc: ToolCall, parsedArgs: Record<string, unknown>, result: ToolResult, durationMs: number) => {
           if (tc.name === "memory_write" && result.ok) this.markMemoryStale();
           if (result.ok && result.modifiedFile) {
             this.editedThisTurn = true;
             madeProgress = true;
           }
 
-          const durationMs = Date.now() - start;
           store.append("tool_result", {
             toolCallId: tc.id,
             toolName: tc.name,
@@ -797,12 +789,49 @@ export class Agent {
           }
         };
 
+        interface GatedEntry {
+          tc: ToolCall;
+          ctx: ToolExecutionContext;
+          start: number;
+          gate: ToolGateResult;
+        }
+        const cancelled = (): ToolResult => ({ ok: false, output: "[Cancelled by user]" });
+
+        const gateOne = async (tc: ToolCall): Promise<GatedEntry> => {
+          const start = Date.now();
+          events.emit({ type: "tool_call_start", toolCall: tc });
+          const ctx = buildToolCtx(tc);
+          const gate: ToolGateResult = controller.signal.aborted
+            ? { ok: false, name: tc.name, parsedArgs: {}, result: cancelled() }
+            : await this.deps.tools.prepareAndGate(tc.name, tc.arguments, ctx, this.deps.permissions);
+          return { tc, ctx, start, gate };
+        };
+
+        const runOne = async ({ gate, ctx }: GatedEntry): Promise<ToolResult> => {
+          if (!gate.ok) return gate.result;
+          return controller.signal.aborted ? cancelled() : this.deps.tools.runApproved(gate, ctx);
+        };
+
+        const hasMutating = toolCalls.some((tc) => this.deps.tools.get(tc.name)?.mutating !== false);
         if (hasMutating) {
+          // A mutating call can change what later calls in the batch depend on (working directory,
+          // permission mode), so each call is gated only after the previous one has finished.
           for (const tc of toolCalls) {
-            await runOneTool(tc);
+            const entry = await gateOne(tc);
+            const result = await runOne(entry);
+            finalizeToolCall(tc, entry.gate.parsedArgs, result, Date.now() - entry.start);
           }
         } else {
-          await Promise.all(toolCalls.map((tc) => runOneTool(tc)));
+          // Read-only batches run concurrently. Gating stays one-by-one so approval prompts never
+          // race, and tool_results are recorded in call order.
+          const gated: GatedEntry[] = [];
+          for (const tc of toolCalls) gated.push(await gateOne(tc));
+          const executed = await Promise.all(
+            gated.map(async (entry) => ({ entry, result: await runOne(entry), durationMs: Date.now() - entry.start }))
+          );
+          for (const { entry, result, durationMs } of executed) {
+            finalizeToolCall(entry.tc, entry.gate.parsedArgs, result, durationMs);
+          }
         }
 
         const guardThreshold = config.limits.agent.identicalErrorGuardThreshold;

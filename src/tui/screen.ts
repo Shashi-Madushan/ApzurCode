@@ -171,6 +171,8 @@ export class TerminalScreen {
       } catch {
         // ignore
       }
+      // enter() resumed stdin; left flowing, it keeps the process alive after the TUI closes.
+      process.stdin.pause();
     }
   }
 

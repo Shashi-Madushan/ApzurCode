@@ -6,6 +6,17 @@ export type AgentEvent =
   | { type: "thinking_delta"; text: string }
   | { type: "text_delta"; text: string }
   | { type: "tool_call_start"; toolCall: ToolCall }
+  | { type: "approval_request"; toolCallId?: string; toolName: string; summary: string; ruleKey: string; agentName?: string }
+  | {
+      type: "approval_result";
+      toolCallId?: string;
+      toolName: string;
+      summary: string;
+      ruleKey: string;
+      approved: boolean;
+      decision: "once" | "session" | "deny" | "aborted" | "timeout";
+      agentName?: string;
+    }
   | { type: "tool_output_delta"; toolCallId: string; chunk: string }
   | { type: "tool_call_end"; toolCall: ToolCall; ok: boolean; output: string; diff?: string; durationMs: number }
   | { type: "usage"; usage: TokenUsage; contextTokens: number; contextWindow: number }

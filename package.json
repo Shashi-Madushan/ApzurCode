@@ -1,6 +1,6 @@
 {
   "name": "azcode",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first, multi-provider CLI coding agent with session tree memory, tools, automatic context compaction, and free-tier OpenAI-compatible routing.",
   "type": "module",
   "bin": {

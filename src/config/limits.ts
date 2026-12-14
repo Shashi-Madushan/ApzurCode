@@ -95,6 +95,10 @@ export interface LimitsConfig {
     bashMaxTimeoutMs: number;
     /** Max bytes returned by bash (using 25% head + 75% tail truncation) */
     bashMaxOutputBytes: number;
+    /** Registry-level timeout (ms) for non-interactive tools without their own timeout */
+    toolDefaultTimeoutMs: number;
+    /** Registry-level hard cap on characters returned by any single tool call */
+    toolMaxOutputChars: number;
   };
   router: {
     /** Max retry attempts per provider before failing over */
@@ -188,6 +192,8 @@ export const DEFAULT_LIMITS: LimitsConfig = {
     bashDefaultTimeoutMs: 120_000,
     bashMaxTimeoutMs: 600_000,
     bashMaxOutputBytes: 16_384,
+    toolDefaultTimeoutMs: 120_000,
+    toolMaxOutputChars: 100_000,
   },
   router: {
     maxRetryAttempts: 2,

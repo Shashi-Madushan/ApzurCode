@@ -12,6 +12,8 @@ export interface PartialSettings {
   permissions?: {
     allow?: string[];
     deny?: string[];
+    requireApproval?: string[];
+    approvalTimeoutMs?: number;
   };
   bash?: Partial<AgentConfig["bash"]>;
   allowedDirs?: string[];
@@ -56,6 +58,8 @@ export function createDefaultConfig(workspaceRoot: string): AgentConfig {
         "bash(pwd)",
       ],
       deny: [],
+      requireApproval: [],
+      approvalTimeoutMs: 0,
     },
     bash: {
       defaultTimeoutMs: limits.tools.bashDefaultTimeoutMs,
@@ -113,6 +117,10 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
         deny: src.permissions?.deny
           ? Array.from(new Set([...target.permissions.deny, ...src.permissions.deny]))
           : target.permissions.deny,
+        requireApproval: src.permissions?.requireApproval
+          ? Array.from(new Set([...target.permissions.requireApproval, ...src.permissions.requireApproval]))
+          : target.permissions.requireApproval,
+        approvalTimeoutMs: src.permissions?.approvalTimeoutMs ?? target.permissions.approvalTimeoutMs,
       },
       bash: {
         defaultTimeoutMs: mergedLimits.tools.bashDefaultTimeoutMs,
@@ -142,7 +150,10 @@ export function loadAgentConfig(workspaceRoot: string): AgentConfig {
   if (allowedDirs) ignored.push("allowedDirs");
   if (sandbox !== undefined) ignored.push("sandbox");
   if (verify !== undefined) ignored.push("verify");
-  const trustedProject: PartialSettings = { ...safeProject, permissions: { deny: permissions?.deny } };
+  const trustedProject: PartialSettings = {
+    ...safeProject,
+    permissions: { deny: permissions?.deny, requireApproval: permissions?.requireApproval },
+  };
 
   const merged = merge(merge(base, globalCfg), trustedProject);
   merged.ignoredProjectSettings = ignored;
