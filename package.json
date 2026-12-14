@@ -4,11 +4,21 @@
   "description": "Local-first, multi-provider CLI coding agent with session tree memory, tools, automatic context compaction, and free-tier OpenAI-compatible routing.",
   "type": "module",
   "bin": {
-    "azcode": "./bin/azcode.ts",
-    "azli": "./bin/azcode.ts",
-    "apzur": "./bin/azcode.ts"
+    "azcode": "dist/azcode.js",
+    "azli": "dist/azcode.js",
+    "apzur": "dist/azcode.js"
+  },
+  "files": [
+    "dist/azcode.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Shashi-Madushan/ApzurCode.git"
   },
   "scripts": {
+    "build": "bun scripts/build.ts",
+    "prepare": "bun scripts/build.ts",
+    "prepublishOnly": "bun run check",
     "start": "bun run bin/azcode.ts",
     "dev": "bun run bin/azcode.ts",
     "start:node": "node bin/azcode.ts",
