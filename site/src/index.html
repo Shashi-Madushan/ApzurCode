@@ -1,0 +1,108 @@
+<main id="main">
+<section class="hero">
+<div class="wrap">
+{{wordmark}}
+<div class="pitch">
+<div>
+<h1>A coding agent for your terminal that works with the model you choose</h1>
+<p>It reads your code, edits files and runs your checks. You decide what it may do without asking.</p>
+<p><a class="button" href="docs/index.html">Read the install guide</a></p>
+</div>
+<div>
+<code-panel title="Install">
+git clone https://github.com/Shashi-Madushan/ApzurCode.git
+cd ApzurCode
+npm link
+</code-panel>
+<p class="small">Needs Bun 1.1 or newer, and npm for the link step. It has no runtime packages to install.</p>
+</div>
+</div>
+{{shot edit eager | azcode after a finished task: it read src/api.ts, showed a diff of its edit, ran the lint command, and reported that the checks passed}}
+</div>
+</section>
+
+<section class="wrap band">
+<div class="intro">
+<h2>You set how far it can go</h2>
+<p>Each bar is what azcode does by itself. At the cursor it stops and asks you. Press <kbd>Shift</kbd>+<kbd>Tab</kbd> to change mode at any time. It starts in accept-edits.</p>
+</div>
+{{modes}}
+<div class="split">
+<div>
+{{shot secret | A permission prompt for reading the .env file with the choices Allow once, Always this session and Deny}}
+</div>
+<div class="facts">
+<h3>Secret files always ask</h3>
+<p>Reading <code>.env</code> files or SSH keys needs your yes in every mode. Folder searches leave them out.</p>
+<h3>Commands run in a sandbox</h3>
+<p>Shell commands can write only to your project, temp folders and package caches. It uses seatbelt on macOS and bubblewrap on Linux, when they are available.</p>
+<h3>Every edit can be undone</h3>
+<p>Files are saved before each change. Type <code>/rewind</code> to put them back.</p>
+<p><a href="docs/permissions.html">How permissions work</a></p>
+</div>
+</div>
+</section>
+
+<section class="wrap band">
+<div class="intro">
+<h2>Short commands for common jobs</h2>
+<p>Type <code>/</code> for commands and <code>@</code> for files. The mouse works too.</p>
+</div>
+<div class="tour">
+<div class="tour-panel" data-command="@"><h3>Attach files</h3>{{shot mentions | Typing @ap in the prompt opens a list of matching project files}}<p>Find a file or folder by typing part of its name. Its contents go with your message. <a href="docs/tui.html#attach-files-with">Attach files</a></p></div>
+<div class="tour-panel" data-command="/model"><h3>Switch model</h3>{{shot models | The model picker with a search box and a list of models}}<p>Search all models, mark favourites, or pick a cheaper one for summaries. <a href="docs/providers.html#pick-a-model">Pick a model</a></p></div>
+<div class="tour-panel" data-command="/agents"><h3>Watch subagents</h3>{{shot agents-panel | The agents panel listing four subagents, three running and one queued}}<p>Up to three helpers run at once and the rest wait. Open one to see its work, or stop it. <a href="docs/subagents.html">About subagents</a></p></div>
+<div class="tour-panel" data-command="/rewind"><h3>Undo edits</h3>{{shot rewind | After typing /rewind, azcode reports that it restored one file from the last turn}}<p>Puts back every file the last turn changed and removes the files it made. <a href="docs/sessions.html#undo-file-changes">Undo file changes</a></p></div>
+<div class="tour-panel" data-command="azcode -c"><h3>Continue later</h3>{{shot resume | azcode started with -c, showing the earlier question and answer}}<p>Every conversation is saved on your machine. Start with <code>-c</code> to continue the latest one, or type <code>/resume</code> to open another. <a href="docs/sessions.html">About sessions</a></p></div>
+<div class="tour-panel" data-command="/aidlc"><h3>Plan bigger work</h3>{{shot aidlc-gate | The AI-DLC approval gate with the choices Approve and Request changes}}<p>Takes a request through requirements, design and code, and waits for your approval between stages. <a href="docs/aidlc.html">About AI-DLC</a></p></div>
+</div>
+</section>
+
+<section class="wrap band">
+<div class="split text">
+<div>
+<h2>Bring your own keys, or run models locally</h2>
+<p>azcode talks to any OpenAI-compatible endpoint. It knows {{providerCount}} providers, including Gemini, Groq, Cerebras, OpenRouter and Mistral, plus Ollama and LM Studio on your own machine.</p>
+<p>The default model is <code>auto</code>. It picks a route and stays on it. If that route stops working, it moves on in this order:</p>
+<ol>
+<li>the same model with another key</li>
+<li>the same model from another provider</li>
+<li>another model of the same size or larger</li>
+<li>a smaller model</li>
+</ol>
+<p><a href="docs/providers.html">Set up a provider</a></p>
+</div>
+<div>
+{{shot providers | The provider and API key manager listing providers and whether each one has a key}}
+</div>
+</div>
+</section>
+
+<section class="wrap band">
+<div class="split text">
+<div>
+<h2>Use it in scripts</h2>
+<p>Add <code>-p</code> to run one task without the full screen app. It reads from a pipe, prints text or JSON, and returns an exit code you can check.</p>
+<p>Nobody is there to answer questions, so anything that would ask is refused unless you allow it with a rule.</p>
+<p><a href="docs/headless.html">Scripts and flags</a></p>
+</div>
+<div>
+<code-panel title="Terminal">
+# Ask about a change
+git diff | azcode -p "Review this diff for bugs"
+
+# Let it run one extra command
+azcode -p "Fix the lint errors" --allow "bash(npm run lint:fix)"
+
+# Get a result a script can read
+azcode -p "List the TODO comments" --output-format json
+</code-panel>
+</div>
+</div>
+</section>
+
+<section class="wrap band">
+<h2>Read the guide</h2>
+<ul class="guide">{{docs}}</ul>
+</section>
+</main>
